@@ -1,34 +1,13 @@
-// The optional message sent through another plugin's service for each switch.
-//
-// `notify.via` names a running DSH service with `send({ to, chat, text, files,
-// from })`. With `notify.to` set, every message goes to that one address. With
-// `notify.to` empty, the message goes to the place of the conversation the
-// switch happened in: the service's `topics()` lists the places it knows, each
-// bound to a session, and a subagent's switch goes to the nearest ancestor
-// session that has one. No place in the chain means no message.
 import { failureText, routeLabel } from './policy.js'
 
-/** Stop walking up a parent chain after this many links. */
 export const MAX_PARENT_HOPS = 32
 
-/**
- * Where the message is going, relative to the switching session.
- * - `address`: a fixed `notify.to`, maybe unrelated to the session.
- * - `own`: the place bound to the switching session itself.
- * - `parent`: the place of an ancestor; the switch happened in a subagent.
- */
 function whereText(info, relation) {
   if (relation === 'own') return 'in this conversation'
   if (relation === 'parent') return `in a subagent of this conversation (session ${info.sessionId})`
   return `in session ${info.sessionId}`
 }
 
-/**
- * The message for one switch. A refusal is worded apart: the reply was
- * hidden, not lost to an error.
- * @param info - the switch, as emitted on `fallback-models/switch`.
- * @param relation - `address` (default), `own` or `parent`; see whereText.
- */
 export function switchText(info, relation = 'address') {
   const from = routeLabel(info.from)
   const to = routeLabel(info.to)
@@ -41,13 +20,11 @@ export function switchText(info, relation = 'address') {
     + `The work continues on ${to}.`
 }
 
-/** Header of a session by id: a live agent's first, else the stored one. */
 async function headerOf(ctx, id) {
   try {
     const live = ctx.get('agents')?.get(id)?.session?.header
     if (live) return live
   } catch {
-    // no agent registry: fall through to storage
   }
   try {
     return (await ctx.get('sessionPersistence')?.stat(id))?.header
@@ -56,15 +33,6 @@ async function headerOf(ctx, id) {
   }
 }
 
-/**
- * The place of a session or of its nearest subagent ancestor.
- * Only `origin: 'subagent'` links are followed: an ordinary fork is a
- * conversation of its own, even when its header names a source session.
- * @param ctx - plugin context, for reading parent headers.
- * @param topics - the service's places: `[{ sessionId, threadId, chatId? }]`.
- * @param header - the switching session's header.
- * @returns `{ topic, relation }`, or undefined when no session in the chain has a place.
- */
 export async function conversationPlace(ctx, topics, header) {
   const places = new Map()
   for (const topic of Array.isArray(topics) ? topics : []) {
@@ -86,15 +54,6 @@ export async function conversationPlace(ctx, topics, header) {
   return undefined
 }
 
-/**
- * Send one switch message through `notify`, when it names a service.
- * Never throws: a missing service, an unknown place or a failed send is
- * logged and changes nothing else.
- * @param ctx - plugin context.
- * @param logger - the plugin's logger.
- * @param info - the switch; `info.agent.session.header` locates the conversation.
- * @param notify - the `notify` setting: `{ via, to }`.
- */
 export async function sendNotice(ctx, logger, info, notify) {
   const via = typeof notify?.via === 'string' ? notify.via.trim() : ''
   if (via === '') return

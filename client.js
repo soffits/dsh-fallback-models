@@ -1,19 +1,3 @@
-/*
- * Browser half of dsh-fallback-models: the plugin's settings page.
- *
- * Plain JavaScript in DSH's Client module format (no build step). React comes
- * from the page's module table. The page is a `plugins.row.config` entry, so
- * Plugins > @soffits/dsh-fallback-models shows a Configure control on the plugin row.
- * Values are read and saved through the `form` the Plugins page passes in
- * (DSH's settings service writes the profile config); the model pickers list
- * DSH's own model catalog (`remote.session.modelCatalog`, the list the
- * composer's model picker shows). Styles use only host theme tokens (--dsw-*).
- *
- * It also draws a banner in the conversation wherever the plugin switched
- * models: a Conversation Definition (uiConversation.events) turns the
- * interrupted turn's `turn/end` into a Chat Node, and a keyed
- * `conversation.chat.node` renderer draws it.
- */
 window.__ModuleLoader__.load({
   id: '@soffits/dsh-fallback-models',
   factory(require) {
@@ -25,17 +9,11 @@ window.__ModuleLoader__.load({
     const KEY = '@soffits/dsh-fallback-models#fallback-models'
     const STYLE_ID = 'dsh-fallback-models'
 
-    // Keep in step with src/policy.js DEFAULT_CODES.
     const DEFAULT_CODES = ['RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT', 'EMPTY_RESPONSE', 'QUOTA', 'ACCOUNT_QUOTA', 'PI_AI_ERROR', 'REFUSAL']
-    // Codes a model stream can report that stay off by default.
     const OPTIONAL_CODES = ['AUTH', 'INVALID_REQUEST', 'CONTEXT_WINDOW_EXCEEDED']
-    // Chat Node kind of the switch banner, and the cancel reason it reads.
-    // Keep REASON in step with src/fallback.js switchReason.
     const NODE_KIND = 'dsh-fallback-models'
     const REASON_PREFIX = 'dsh-fallback-models:'
     const REASON = /^dsh-fallback-models: (\S+) (failed|refused to answer) \(([A-Za-z0-9_]+)\); continuing on (\S+)$/
-
-    // ---------------------------------------------------------------- text
 
     const en = {
       'summary.off': 'Off: no fallback models',
@@ -179,15 +157,12 @@ window.__ModuleLoader__.load({
 .dfm-banner-body { color: var(--dsw-alias-label-secondary); }
 `
 
-    // ---------------------------------------------------------------- data
-
     const clean = (route) => ({
       provider: String(route?.provider ?? ''),
       model: String(route?.model ?? ''),
       ...(route?.reasoningEffort ? { reasoningEffort: String(route.reasoningEffort) } : {}),
     })
 
-    /** Editable copy of the accepted values. */
     function toDraft(value) {
       const presets = value?.presets && typeof value.presets === 'object' ? value.presets : {}
       return {
@@ -198,7 +173,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** Draft back to config field values. */
     function fromDraft(draft) {
       const presets = {}
       for (const entry of draft.presets) presets[entry.preset.trim()] = entry.chain.map(clean)
@@ -215,7 +189,6 @@ window.__ModuleLoader__.load({
       return { incomplete, badPreset }
     }
 
-    /** The shared model catalog, loaded once per page visit. */
     function useCatalog(session) {
       const [state, setState] = useState({ status: 'loading', groups: [], partial: false, error: null })
       useEffect(() => {
@@ -234,8 +207,6 @@ window.__ModuleLoader__.load({
       }, [session])
       return state
     }
-
-    // ---------------------------------------------------------------- view
 
     function RouteRow({ route, index, count, groups, t, onChange, onMove, onRemove, disabled }) {
       const group = groups.find(item => item.id === route.provider)
@@ -303,7 +274,6 @@ window.__ModuleLoader__.load({
       const accepted = useMemo(() => toDraft(state.value), [state.value])
       const [draft, setDraft] = useState(accepted)
       const [status, setStatus] = useState(null)
-      // Follow Host changes while nothing is staged.
       const [base, setBase] = useState(accepted)
       useEffect(() => {
         if (same(draft, base)) setDraft(accepted)
@@ -410,9 +380,6 @@ window.__ModuleLoader__.load({
       return h(SettingsPage, { form, session, t })
     }
 
-    // ---------------------------------------------------------------- banner
-
-    /** Banner facts from the cancel reason the Host plugin records, or null. */
     function parseReason(text) {
       if (typeof text !== 'string' || !text.startsWith(REASON_PREFIX)) return null
       const match = REASON.exec(text)
@@ -428,7 +395,6 @@ window.__ModuleLoader__.load({
       return typeof text === 'string' && text.startsWith(REASON_PREFIX) ? text : undefined
     }
 
-    /** One banner per turn the plugin interrupted, placed at that turn's end. */
     const switchDefinition = {
       kind: NODE_KIND,
       target: 'chat',
@@ -469,8 +435,6 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dfm-banner-title' }, title),
           body && h('div', { className: 'dfm-banner-body' }, body)))
     }
-
-    // ---------------------------------------------------------------- plugin
 
     return {
       inject: ['slots', 'locale', 'remote', 'remote.session', 'uiConversation'],

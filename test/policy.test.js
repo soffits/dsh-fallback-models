@@ -29,7 +29,6 @@ test('candidates move forward, wrap, and skip tried routes and duplicates', () =
   assert.deepEqual(candidates([A, B, C], B, new Set()), [C, A])
   assert.deepEqual(candidates([A, B, C], C, new Set([routeKey(A)])), [B])
   assert.deepEqual(candidates([A, A, B], { provider: 'x', model: 'y' }, new Set()), [A, B])
-  // effort does not make a different route
   assert.deepEqual(candidates([{ ...A, reasoningEffort: 'high' }, B], A, new Set()), [B])
   assert.deepEqual(candidates([], A, new Set()), [])
 })

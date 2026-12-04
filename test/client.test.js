@@ -1,5 +1,3 @@
-// Loads the browser half the way DSH's module loader does and renders the
-// settings page with React, so a broken page fails here instead of in the GUI.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -19,7 +17,6 @@ async function loadClient() {
   })
 }
 
-/** A Client context with just what apply() uses, capturing the registration. */
 function fakeContext() {
   const dictionaries = {}
   const registrations = []
@@ -88,7 +85,6 @@ test('the settings page offers the same default codes as the host', async () => 
   assert.deepEqual(JSON.parse(match[1].replace(/'/g, '"')), [...DEFAULT_CODES])
 })
 
-/** A turn/end the Host plugin records when it interrupts a turn for a switch. */
 function switchEnd(reason, turn = 3) {
   return {
     type: 'turn/end',
@@ -137,7 +133,6 @@ test('a switch shows a banner at the interrupted turn, worded apart for a refusa
   assert.match(refused.html, /it was hidden\. openrouter\/deepseek\/deepseek-v4 is answering instead/)
   assert.match(refused.html, /data-model-fallback="refusal"/)
 
-  // Other turn ends, including other plugins' hook cancels, draw nothing.
   assert.equal(bannerFor(ctx, switchEnd('someone-else: stop')), null)
   assert.equal(ctx.definitions[0].match({ type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } }), null)
   assert.equal(ctx.definitions[0].match({ type: 'user/message', data: {} }), null)

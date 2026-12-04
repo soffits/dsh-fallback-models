@@ -58,9 +58,7 @@ test('a successful tool call since the user\'s last message rules a refusal out'
   assert.equal(toolSucceededThisTurn([user]), false)
   assert.equal(toolSucceededThisTurn([user, call, { role: 'tool', isError: true }]), false)
   assert.equal(toolSucceededThisTurn([user, call, { role: 'tool', isError: false }]), true)
-  // A tool result from an earlier turn does not count.
   assert.equal(toolSucceededThisTurn([user, call, { role: 'tool', isError: false }, user]), false)
-  // The plugin's own continuation notice is not the user's message.
   assert.equal(toolSucceededThisTurn([user, call, { role: 'tool' }, { role: 'user', source: { kind: 'model-fallback' } }]), true)
 })
 

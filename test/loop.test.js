@@ -1,7 +1,3 @@
-// Runs the plugin inside DSH's real agent loop, LLM runtime, session store and
-// llm-retry plugin, with an in-process adapter whose models fail or answer on
-// demand. This checks the part a fake cannot: that the loop really starts the
-// next turn on the fallback model and that DSH's own retries run first.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
@@ -21,7 +17,6 @@ const FAST_RETRY = {
   jitterRatio: 0,
 }
 
-/** One adapter for several providers; `behaviour[provider/model]` decides each call. */
 class ScriptedAdapter extends LlmAdapter {
   constructor(behaviour, policy = FAST_RETRY) {
     super()
@@ -37,10 +32,8 @@ class ScriptedAdapter extends LlmAdapter {
   async * stream(options) {
     const key = `${options.provider}/${options.model}`
     this.calls.push(key)
-    // A list is consumed one outcome per call, then answers 'ok'.
     const planned = this.behaviour[key]
     const outcome = (Array.isArray(planned) ? planned.shift() : planned) ?? 'ok'
-    // 'text:<reply>' answers successfully with that exact reply.
     if (outcome !== 'ok' && !outcome.startsWith('text:')) {
       yield { type: 'finish', reason: { kind: 'error', failure: { code: outcome, message: `${key} is down` } } }
       return
@@ -66,8 +59,6 @@ async function host(t, behaviour, config, policy) {
   const ctx = new Context()
   t.after(() => ctx.dispose?.() ?? ctx.scope?.dispose?.())
   await mountAgentLoopTestDependencies(ctx)
-  // A stand-in for another plugin's message service (for example Telegram's).
-  // `places` maps a session id to the thread id it is bound to, as topics() lists them.
   const sent = []
   const places = new Map()
   ctx.provide('testNotifier', {
@@ -87,7 +78,6 @@ async function host(t, behaviour, config, policy) {
 
 async function runTurn(agent, text) {
   agent.followup(userMessage(text))
-  // whenIdle follows the continuation turn the plugin starts.
   for (let i = 0; i < 5; i++) {
     await agent.whenIdle()
     await new Promise(resolve => setTimeout(resolve, 10))
@@ -106,7 +96,6 @@ function turnEnds(agent) {
 test('an empty chain changes nothing: the failure ends the turn', async (t) => {
   const { agent, adapter } = await host(t, { 'main/m1': 'SERVER' }, { chain: [] })
   await runTurn(agent, 'hi')
-  // first try + 2 DSH retries, then the error stands
   assert.deepEqual(adapter.calls, ['main/m1', 'main/m1', 'main/m1'])
   assert.deepEqual(turnEnds(agent).map(reason => reason.kind), ['error'])
   assert.equal(events(agent, 'model/selection').length, 0)
@@ -133,7 +122,6 @@ test('after DSH retries run out, the work continues on the next model and return
 
   const answer = events(agent, 'assistant/message').at(-1)
   assert.equal(answer.data.message.source.model, 'b1')
-  // Turn scope: the session's own model is selected again for the next turn.
   assert.deepEqual(agent.model.current(), { provider: 'main', model: 'm1' })
 
   adapter.behaviour['main/m1'] = 'ok'
@@ -148,7 +136,6 @@ test('each model is tried once; when all fail the turn ends with the error and t
     chain: [{ provider: 'backup', model: 'b1' }, { provider: 'spare', model: 's1' }, { provider: 'main', model: 'm1' }],
   })
   await runTurn(agent, 'hi')
-  // QUOTA is not in DSH's retry codes, so each model gets exactly one request.
   assert.deepEqual(adapter.calls, ['main/m1', 'backup/b1', 'spare/s1'])
   assert.deepEqual(turnEnds(agent).map(reason => reason.kind), ['aborted', 'aborted', 'error'])
   assert.deepEqual(agent.model.current(), { provider: 'main', model: 'm1' })
@@ -241,9 +228,7 @@ test('a refused answer is hidden and the request goes to the next model, with on
   })
   await runTurn(agent, 'write the scene')
   await new Promise(resolve => setTimeout(resolve, 10))
-  // REFUSAL is not one of DSH's retry codes: one request per model.
   assert.deepEqual(adapter.calls, ['main/m1', 'backup/b1'])
-  // The refused reply is only a failed attempt; the one answer is the fallback's.
   assert.deepEqual(answers(agent), ['hello from backup/b1'])
   const attempts = events(agent, 'assistant/attempt')
   assert.equal(attempts.length, 1)
@@ -256,7 +241,6 @@ test('a refused answer is hidden and the request goes to the next model, with on
   const notices = events(agent, 'user/message').filter(event => event.data.source.kind === NOTICE_KIND)
   assert.equal(notices.length, 1)
   assert.equal(notices[0].data.source.summary, 'main/m1 refused to answer; switched to backup/b1')
-  // The new model is not shown the refusal itself.
   assert.doesNotMatch(notices[0].data.content[0].text, /help with that/)
 
   assert.equal(switched.length, 1)
@@ -270,7 +254,6 @@ test('a refused answer is hidden and the request goes to the next model, with on
 })
 
 test('a refusal the adapter reports itself (code REFUSAL) switches the same way, without pattern matching', async (t) => {
-  // dsh-oh-my-claude's refusalAsFailure ends a refused Claude Code turn this way.
   const { agent, adapter, switched } = await host(t, { 'main/m1': 'REFUSAL' }, {
     chain: [{ provider: 'backup', model: 'b1' }],
     refusalPatterns: [],
@@ -366,7 +349,6 @@ test('without notify.to, a subagent\'s switch is sent to the place of the conver
   assert.equal(sent[0].chat, -1)
   assert.match(sent[0].text, new RegExp(`in a subagent of this conversation \\(session ${child.session.id}\\)`))
 
-  // A conversation with no place anywhere gets no message.
   places.clear()
   adapter.behaviour['main/m1'] = 'QUOTA'
   await runTurn(child, 'again')

@@ -1,26 +1,3 @@
-// The fallback chain on DSH's model-request recovery point.
-//
-// DSH's agent loop fixes a step's provider/model before the step starts and
-// re-runs the same selection when a recovery listener answers "retry"
-// (agent/request now rejects a changed model). So a switch cannot happen
-// inside the failed step. Instead, once nothing downstream retries, this
-// plugin records the fallback as the session's next selection
-// (agent.model.select, never the saved default model), interrupts the failed
-// turn with a "hook" cancel that keeps the inbox, and queues one short notice
-// that starts the next turn on the fallback. The cancel avoids the error path,
-// so a subagent's parent or the session list does not see a failed turn that
-// is in fact continuing.
-//
-// A refused or filter-blocked answer is a successful response to DSH. The
-// plugin's `llm/stream` listener (src/refusal.js) turns one into a REFUSAL
-// failure, so it reaches the same recovery point as any other failure. An
-// adapter may also end a refused request with code REFUSAL itself.
-//
-// Each switch is announced three ways, none of which needs another plugin:
-// a banner in the Web UI conversation (client.js renders the interrupted
-// turn's end), a `fallback-models/switch` event other plugins may listen to,
-// and, when `notify` names a service, one message through it, to a fixed
-// address or to the conversation's own place (src/notify.js).
 import { randomUUID } from 'node:crypto'
 import {
   REFUSAL_CODE, boundSummary, candidates, chainFor, failureText, isRefusal, read,
@@ -32,19 +9,12 @@ import {
   toolSucceededThisTurn, watchRefusal,
 } from './refusal.js'
 
-/** User-message source kind of the continuation notice. */
 export const NOTICE_KIND = 'model-fallback'
 
-/** Prefix of the cancel reason recorded on the interrupted turn's turn/end. */
 export const REASON_PREFIX = 'dsh-fallback-models'
 
-/** Event emitted once per switch: `(payload: SwitchInfo) => void`. */
 export const SWITCH_EVENT = 'fallback-models/switch'
 
-/**
- * The cancel reason of an interrupted turn. client.js parses this exact form
- * to draw the banner, so keep the two in step.
- */
 export function switchReason(from, to, failure) {
   const what = isRefusal(failure) ? 'refused to answer' : 'failed'
   return `${REASON_PREFIX}: ${routeLabel(from)} ${what} (${failure.code}); continuing on ${routeLabel(to)}`
@@ -58,15 +28,7 @@ function freeze(value) {
   return value
 }
 
-/**
- * The continuation message. It is model-visible on purpose: DSH starts a turn
- * only for inbox input, and the model has to know why the reply restarts on
- * another model. The `notice` form makes the Web UI show it as one collapsed
- * row with the summary.
- */
 export function noticeMessage(from, to, failure) {
-  // The refusal wording stays neutral and omits the refused text: the new
-  // model should answer the request, not weigh another model's refusal.
   const text = isRefusal(failure)
     ? `[model fallback: the reply from ${routeLabel(from)} could not be used. `
       + `Continuing on ${routeLabel(to)}: answer the latest request.]`
@@ -83,10 +45,6 @@ export function noticeMessage(from, to, failure) {
   })
 }
 
-/**
- * The route the failed request used: the logged request header when it
- * belongs to the failing provider, else the agent's current selection.
- */
 function failedRoute(agent, provider) {
   const header = agent.session.requestHeader?.()?.config
   if (header && header.provider === provider) return toSelection(header)
@@ -95,15 +53,8 @@ function failedRoute(agent, provider) {
   return { provider, model: current?.model ?? '' }
 }
 
-/**
- * Install the fallback chain.
- * @param ctx - plugin context; uses `ctx.llm` to skip unusable fallbacks.
- * @param config - Config value; fields may be volatile references.
- */
 export function installFallback(ctx, config) {
   const logger = ctx.logger('fallback-models')
-  // One failure chain per Session: what the session used before the first
-  // switch, the routes tried since, and the turn that was interrupted last.
   const chains = new Map()
   let disposed = false
 
@@ -119,7 +70,6 @@ export function installFallback(ctx, config) {
     }
   }
 
-  // Compiled refusal patterns, rebuilt when the configured list changes.
   let compiled = { key: undefined, patterns: [] }
   function patterns(sources) {
     const key = JSON.stringify(sources)
@@ -140,7 +90,6 @@ export function installFallback(ctx, config) {
     }
   }
 
-  /** First candidate whose provider is registered and whose call config DSH accepts. */
   async function pick(list, tried, signal) {
     let providers
     try {
@@ -167,8 +116,6 @@ export function installFallback(ctx, config) {
   }
 
   async function recover(payload, next) {
-    // DSH's own retry and any other recovery go first; act only when nobody
-    // downstream retried the request.
     const downstream = await next()
     if (downstream?.kind === 'retry') return downstream
     const { agent, failure, signal, provider, turn } = payload
@@ -189,8 +136,6 @@ export function installFallback(ctx, config) {
     const target = await pick(candidates(chain, failed, state.tried), state.tried, signal)
     if (disposed || signal.aborted) return downstream
     if (target === undefined) {
-      // The turn ends with the original error; its turn/end restores the
-      // session's own model when an earlier switch made one.
       logger.warn('%s failed (%s); no untried fallback left', routeLabel(failed), failureText(failure))
       return downstream
     }
@@ -205,14 +150,12 @@ export function installFallback(ctx, config) {
       agent.cancel({ kind: 'hook', reason }, { keepInbox: true })
       const notice = noticeMessage(failed, target, failure)
       agent.followup(notice)
-      // Run the continuation before anything the user queued meanwhile.
       if (agent.inbox.nextTurn[0]?.id !== notice.id && agent.inbox.remove(notice.id)) {
         agent.inbox.prepend('next-turn', notice)
       }
     } catch (error) {
       logger.error('could not switch %s to %s: %s', routeLabel(failed), routeLabel(target),
         error instanceof Error ? error.message : String(error))
-      // No continuation will run, so let this turn's end restore the model.
       state.turn = turn - 1
       return downstream
     }
@@ -229,7 +172,6 @@ export function installFallback(ctx, config) {
     return undefined
   }
 
-  /** Tell listeners and the configured notifier about one switch. */
   function announce(info, notify) {
     try {
       ctx.emit(SWITCH_EVENT, info)
@@ -239,11 +181,6 @@ export function installFallback(ctx, config) {
     void sendNotice(ctx, logger, info, notify)
   }
 
-  /**
-   * Whether a refusal of this request should become a REFUSAL failure: the
-   * code switches, the agent's chain has a model that is not used up, and no
-   * tool call succeeded in this turn. Otherwise the reply stays the answer.
-   */
   async function refusalSwitches(options, current, signal) {
     if (disposed || signal?.aborted || !switches(current.codes, REFUSAL_CODE)) return false
     if (toolSucceededThisTurn(options.messages)) return false
@@ -263,8 +200,6 @@ export function installFallback(ctx, config) {
     return target !== undefined
   }
 
-  // Watch only conversation requests the agent loop builds: they carry the
-  // session id and no auxiliary purpose (titles, summaries and the like do).
   ctx.on('llm/stream', (options, next) => {
     const current = settings()
     const list = patterns(current.refusalPatterns)
@@ -284,7 +219,6 @@ export function installFallback(ctx, config) {
     if (chains.get(agent.session)?.agent === agent) chains.delete(agent.session)
   })
 
-  // When the plugin goes away mid-chain, hand turn-scoped sessions back.
   ctx.effect(() => () => {
     disposed = true
     const pending = [...chains.values()]
@@ -293,15 +227,11 @@ export function installFallback(ctx, config) {
     for (const state of pending) restore(state)
   }, 'fallback-models: lifetime')
 
-  // A failure chain ends with the first turn that ends after the last switch:
-  // the continuation finished, failed for good, or was stopped by the user.
   ctx.on('session/event', (session, event) => {
     if (event.type !== 'turn/end') return
     const state = chains.get(session)
     if (state === undefined || event.data?.turn <= state.turn) return
     chains.delete(session)
-    // A session refuses appends while it publishes one, so select after this
-    // event; the microtask still runs before the loop prepares another turn.
     if (!disposed && settings().scope === 'turn') queueMicrotask(() => restore(state))
   })
 
@@ -309,7 +239,6 @@ export function installFallback(ctx, config) {
     const agent = state.agent
     if (!agent || state.target === undefined) return
     try {
-      // Leave it alone when someone picked another model meanwhile.
       if (!sameRoute(agent.model.current(), state.target)) return
       agent.model.select(state.original)
       logger.info('back to %s', routeLabel(state.original))

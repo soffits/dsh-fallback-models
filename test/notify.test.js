@@ -4,7 +4,6 @@ import { MAX_PARENT_HOPS, conversationPlace, sendNotice, switchText } from '../s
 
 const quiet = { warn() {}, info() {} }
 
-/** A context whose sessions are split between live agents and storage. */
 function fakeCtx({ live = {}, stored = {}, services = {} } = {}) {
   const agents = { get: id => live[id] && { session: { header: live[id] } } }
   const sessionPersistence = { stat: async id => stored[id] && { header: stored[id] } }
@@ -42,7 +41,6 @@ test('no place anywhere in the chain, an ordinary fork, a cycle or a lost parent
     stored: { root: { id: 'root' }, a: sub('a', 'b'), b: sub('b', 'a') },
   })
   assert.equal(await conversationPlace(ctx, [topic('elsewhere', 1)], sub('leaf', 'root')), undefined)
-  // An ordinary fork names its source but is a conversation of its own.
   assert.equal(await conversationPlace(ctx, [topic('root', 1)], { id: 'fork', parentSession: 'root' }), undefined)
   assert.equal(await conversationPlace(ctx, [topic('root', 1)], sub('leaf', 'a')), undefined)
   assert.equal(await conversationPlace(ctx, [topic('root', 1)], sub('leaf', 'gone')), undefined)

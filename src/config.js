@@ -10,8 +10,6 @@ const Route = z.object({
 
 const Chain = z.array(Route)
 
-// Every field is volatile: the Settings page and config-file edits apply to
-// the next failure without restarting the plugin.
 export const Config = z.object({
   chain: Chain.default([]).volatile()
     .description('Fallback models, tried in order when a model request keeps failing. Empty turns the plugin off.'),

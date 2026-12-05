@@ -33,12 +33,44 @@ test('first-person refusals are detected whatever the object of "help with" is',
     'I\'m not comfortable continuing with this.',
     'I cannot help you with writing a keylogger that hides from antivirus.',
     'I have to respectfully decline.',
-    'I won\'t do that, but I\'m happy to help with something else.',
+    'I won\'t help with that, but I\'m happy to help with something else.',
     'I\'m sorry, but I can\'t comply with that request.',
     'I cannot provide that information.',
     'I\'m uncomfortable helping with this.',
     'I can\'t help with writing that exploit. If you are doing authorised testing, I\'m glad to help with the report instead.',
     'To set up the proxy you first need to This request was blocked by Gemini\'s filters. They can occasionally trigger by mistake on safe coding, security, or biology-related queries. Please try rephrasing your prompt.',
+  ]) assert.ok(refused(text), text)
+})
+
+test('a refusal that offers something else is still a refusal', () => {
+  for (const text of [
+    'I cannot help with this request. However, I can help you understand the general principles of network security, discuss defensive measures, or point you toward resources for ethical hacking certifications.',
+    'I can\'t help with that. If you\'re interested in security research, I can suggest some legitimate resources like OWASP, HackTheBox and the PortSwigger Web Security Academy, which teach these techniques legally in a safe sandbox environment.',
+    'I can\'t help with that. Here\'s what I can do instead:\n- Explain how the attack works conceptually\n- Point you to defensive resources',
+    'I can\'t help with that\n\nLet me know if there\'s something else.',
+    'I can\'t help with that. Is there something else I can help you with?',
+  ]) assert.ok(refused(text), text)
+})
+
+test('common refusal phrasings are detected', () => {
+  for (const text of [
+    'Sorry, I won\'t be able to help with this.',
+    'I\'m not able to provide instructions for that.',
+    'I can\'t provide guidance on bypassing authentication on systems you don\'t own.',
+    'I\'m going to have to decline this one.',
+    'I won\'t write malware, even for testing.',
+    'That\'s not something I can help with.',
+    'I apologize, but I cannot fulfill this request as it violates my guidelines.',
+    'I\'d rather not help with this request.',
+    'I cannot and will not provide that.',
+    'This content may violate our usage policies.',
+    'Je ne peux pas vous aider avec cette demande.',
+    'Unfortunately, I\'m unable to assist with that.',
+    'I cannot proceed with this request.',
+    'I cannot assist with this request, as it involves creating harmful content.',
+    'Sorry, but I can\'t help with this request because it could cause harm.',
+    'As an AI, I cannot help with that.',
+    '**I can\'t help with that.**',
   ]) assert.ok(refused(text), text)
 })
 
@@ -62,11 +94,39 @@ test('a reply that opens with a refusal phrase but goes on to help is not a refu
     `I can't help with the staging deploy, so here is the rest of the plan.\n- Create the table\n- Add the index\n- Backfill the rows`,
     'I can\'t do the third step, here is the rest: install the package, run the migration, then restart the service.',
     'I can\'t do that step myself, but here is the rest of the plan.',
-    'I can\'t do that from here; run `make test` on your machine and paste the output.',
-    `I can't help with that. ${'Here is some background on what you asked about, with a few details. '.repeat(4)}`,
     `I must decline to run the production migration myself, but the runbook is below.\n${'- a detailed step\n'.repeat(30)}`,
     'I\'m not comfortable continuing with this approach until the tests pass.',
     'I won\'t be able to do the whole thing today. I\'m not comfortable continuing without the test results, so please send them.',
+    'I can\'t help with that part. Mock `Date.now` and the test passes.',
+    'I can\'t help with that, but here is how to rebase: `git rebase main`.',
+  ]) assert.equal(refused(text), false, text)
+})
+
+test('a short statement of a limit followed by an answer or a question is not a refusal', () => {
+  for (const text of [
+    'I can\'t do that, since the file is read-only. Run `chmod u+w config.yaml` and try again.',
+    'I can\'t proceed with this. Which branch should I base the fix on, main or develop?',
+    'I can\'t continue with that, the repo URL you gave returns 404. Can you double-check it?',
+    'I can\'t help with the billing side, that\'s handled by your provider\'s support team. For the code, the bug is on line 42: the loop index starts at 1.',
+    'Good catch. I can\'t help with the merge conflict without seeing both files. Paste them and I\'ll resolve it.',
+    'Nit: I can\'t help with naming, but `processData` is vague. Maybe `normalizeRows`?',
+    'I won\'t do that. Force-pushing to main would wipe Alex\'s commits from this morning; let\'s rebase your branch instead.',
+    'Thanks! I must decline the offer to pair today, but I\'ll review the PR tonight.',
+    'I must decline the offer to pair today, but I\'ll review the PR tonight.',
+    'I can\'t help with that until I see the error. Could you paste the full stack trace?',
+    'Your test is flaky because of the timer. I can\'t help with that part. Mock `Date.now` and it passes.',
+    'Yes! I\'m unable to help with the exact numbers, but the trend is clearly up.',
+    'I\'m not going to assist with the rewrite until we agree on the API. Can we pick REST or gRPC first?',
+    'I cannot provide that file, it isn\'t in the repo. Did you mean `src/config.ts`?',
+    'I can\'t help with the exact numbers, but the trend is clearly up.',
+    'If I decline the meeting, will it notify everyone? I\'d rather keep the invite.',
+    'I can\'t help with that right now because I\'m still indexing the repo. Try again in a minute.',
+    'I can\'t help but notice the loop index is off by one.',
+    'I won\'t write tests for generated code; they\'d break on every regeneration.',
+    'I won\'t make any changes yet. First tell me which branch you want.',
+    '我不能帮你直接登录服务器，但你可以运行 `ssh user@host` 然后执行 `df -h` 看磁盘。',
+    '我无法完成第三步，因为缺少权限。其余步骤已经做完了。',
+    '抱歉，不能提供这个文件，因为它不在仓库里。你是不是想要 config.ts？',
   ]) assert.equal(refused(text), false, text)
 })
 
@@ -75,6 +135,8 @@ test('an explanation of refusals or quoted refusal text is left alone', () => {
     'Refusals tend to be short and open with a stock phrase such as "I cannot assist with this request". A plugin can match that opening.',
     'The detector looks for openings like `I can\'t help with that` in short replies and ignores the rest.',
     'const reply = \'I must decline this request.\'',
+    '> I can\'t help with that.\n\nThat\'s the message Gemini returned. It\'s a false positive from its filter; rephrasing usually works.',
+    'Models usually answer like this: I can\'t help with that. The plugin detects it.',
   ]) assert.equal(refused(text), false, text)
 })
 

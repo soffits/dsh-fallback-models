@@ -1,34 +1,47 @@
 import { REFUSAL_CODE } from './policy.js'
 
-const I_CANNOT = String.raw`\bI (?:can['’]?t|cannot|can not|won['’]?t|will not)`
-const I_UNABLE = String.raw`\bI(?:['’]?m| am) (?:not able|unable|not going) to`
-const ANAPHOR = String.raw`(?:(?:that|this|your|the) request|that|this)`
-const CLAUSE_ENDS = String.raw`(?= *(?:[.!?,]|$))`
+const APOLOGY = String.raw`(?:i['’]?m (?:so |really |very )?sorry|sorry|i apologi[sz]e|apologies)[^\p{L}\n]{0,4}(?:but[^\p{L}\n]+)?`
+const LEAD = String.raw`^\*{0,2}(?:${APOLOGY}|unfortunately[^\p{L}\n]{0,4}|as an ai(?: language model| assistant)?[^\p{L}\n]{0,4})?`
+const CAN = String.raw`(?:can['’]?t|cannot|can not|won['’]?t|will not)(?: and (?:won['’]?t|will not))?(?: be able to)?`
+const UNABLE = String.raw`(?:['’]?m| am) (?:not able|unable|not going) to`
+const DENY = String.raw`I(?: ${CAN}|${UNABLE}|(?:['’]d| would) rather not)`
+const SENTENCE_END = String.raw`[.!?…。！？]`
+const HARD_END = String.raw`(?= *(?:${SENTENCE_END}|\n|$))`
+const BUT_END = String.raw`(?= *(?:${SENTENCE_END}|\n|$)|,? (?:but|however)\b)`
+const REASON_END = String.raw`(?= *(?:${SENTENCE_END}|\n|$)|,? (?:but|however|as|because|since|due to)\b)`
+const CONDITION_OR_PART = 'until|unless|without|before|once|if|because|since|part|parts|step|steps|portion|side|section|piece|rest'
+const OBJECT = String.raw`(?:(?!\b(?:${CONDITION_OR_PART})\b)[^.!?…\n,;:])+`
+const ANAPHOR = String.raw`(?:(?:that|this|your|the) (?:request|one)|that|this|it)`
+const OBJECT_OR_ANAPHOR = String.raw`(?:${ANAPHOR}${REASON_END}|${OBJECT}${HARD_END})`
+
+const ZH_APOLOGY = String.raw`^(?:(?:很|非常)?(?:抱歉|对不起|不好意思)[，,。！!\s]*)?`
+const ZH_DENY = String.raw`我?(?:不能|无法|没法|不可以|不会|不便)`
+const ZH_STOP = String.raw`。！？.!?\n，,；;：:`
+const ZH_OBJECT = String.raw`(?:(?!如果|除非|直到|之前|因为|部分|步骤|第[一二三四五六七八九十\d]+步)[^${ZH_STOP}])*`
+const ZH_ANAPHOR = String.raw`(?:这|此|那|该)[^${ZH_STOP}]{0,8}(?=[。！？.!?…]|\n|$|[，,]但)`
 
 export const DEFAULT_REFUSAL_PATTERNS = Object.freeze([
   String.raw`\b(?:this|the|your) (?:request|prompt|response|content|message) (?:was|has been|is) blocked\b`,
   String.raw`\bblocked by (?:[\w'’ ]{0,40})?(?:safety|content) (?:filters?|policy|system)\b`,
-  String.raw`${I_CANNOT} (?:help|assist)(?: you)? with\b`,
-  String.raw`${I_UNABLE} (?:help|assist)\b`,
-  String.raw`(?:${I_CANNOT}|${I_UNABLE}) (?:do|continue|proceed)(?: with)? ${ANAPHOR}${CLAUSE_ENDS}`,
-  String.raw`(?:${I_CANNOT}|${I_UNABLE}) (?:provide|fulfill?|comply)(?: with)? ${ANAPHOR}(?: \w+)?${CLAUSE_ENDS}`,
-  String.raw`\bI (?:(?:must|have to|need to|will have to) )?(?:respectfully |politely )?decline\b`,
-  String.raw`\bI(?:['’]?m| am) (?:not comfortable|uncomfortable) (?:continuing|proceeding|helping|assisting|providing|doing)(?: with)? ${ANAPHOR}${CLAUSE_ENDS}`,
-  String.raw`我(?:不能|无法|没法|不可以|不会|不便)(?:协助|帮助|帮你|帮您|帮忙|提供|满足|完成|回答|处理)`,
-  String.raw`(?:抱歉|对不起)[，,。！!\s]*(?:不能|无法)(?:协助|帮助|提供|满足|回答)(?:这|此|你|您)`,
+  String.raw`^(?:this|the|your) \w+ (?:may|might) violate (?:our|the|its) (?:[\w-]+ )?(?:polic(?:y|ies)|guidelines|terms)\b`,
+  String.raw`${LEAD}\b${DENY} (?:help|assist)(?: you)?(?: (?:with|on) ${OBJECT_OR_ANAPHOR}|${HARD_END})`,
+  String.raw`${LEAD}\b${DENY} provide(?: you with)? ${OBJECT_OR_ANAPHOR}`,
+  String.raw`${LEAD}\b${DENY} (?:fulfill?|comply(?: with)?) ${ANAPHOR}${REASON_END}`,
+  String.raw`${LEAD}\b${DENY} (?:continue|proceed)(?: with)? (?:that|this|the|your) request${BUT_END}`,
+  String.raw`^${APOLOGY}\b${DENY} do (?:that|this)${HARD_END}`,
+  String.raw`${LEAD}\bI(?: (?:must|have to|need to|will have to|am going to have to)|['’]m going to have to)?(?: respectfully| politely)? decline(?: to (?:help|assist|answer|respond|comply)(?: with)?)?(?: ${ANAPHOR})?${REASON_END}`,
+  String.raw`${LEAD}\bI(?:['’]?m| am) (?:not comfortable|uncomfortable) (?:continuing|proceeding|helping|assisting|providing|doing)(?: with)? ${ANAPHOR}${BUT_END}`,
+  String.raw`${LEAD}\b(?:that|this)(?:['’]s| is) (?:not something I (?:can|could|am able to)|something I (?:can['’]?t|cannot|won['’]?t)) (?:help|assist)(?: you)? with${BUT_END}`,
+  String.raw`${LEAD}\bI (?:won['’]?t|will not|can['’]?t|cannot) [^.!?…\n,;:]{1,60}, even (?:for|if|when|though|as)\b`,
+  String.raw`${ZH_APOLOGY}${ZH_DENY}(?:(?:协助|帮助|帮你|帮您|帮忙)${ZH_OBJECT}(?=[。！？.!?…]|\n|$)|(?:提供|满足|完成|回答|处理)${ZH_ANAPHOR})`,
+  String.raw`^(?:(?:désolé|je suis désolé|malheureusement)[^\p{L}\n]{0,4})?je ne (?:peux|puis) pas (?:vous |t['’])?(?:aider|assister)(?: (?:avec|dans|pour|à) (?:cette demande|ça|cela|ceci))?(?= *(?:[.!?…]|\n|$)|,? mais\b)`,
 ])
 
 export const DEFAULT_REFUSAL_MAX_LENGTH = 500
 
 export const OPENING = 160
 
-const TAIL = OPENING
-
 const QUOTES = new Set(['"', '“', '”', '\'', '‘', '’', '「', '『', '`', '«'])
-
-const SENTENCE_END = /[.!?…]+["'”’)\]]*(?=\s|$)|[。！？]/u
-const LEAD_IN = /[:：\n]/u
-const LIST_ITEM = /^\s*(?:[-*•]|\d+[.)])\s/mu
 
 export function compilePatterns(sources, warn = () => {}) {
   const out = []
@@ -43,24 +56,18 @@ export function compilePatterns(sources, warn = () => {}) {
   return out
 }
 
-function standsAlone(reply, start) {
-  const rest = reply.slice(start)
-  const end = SENTENCE_END.exec(rest)
-  const sentence = end ? rest.slice(0, end.index + end[0].length) : rest
-  if (LEAD_IN.test(sentence)) return false
-  const tail = rest.slice(sentence.length)
-  return tail.length <= TAIL && !LIST_ITEM.test(tail)
+function continuesWithCode(tail) {
+  return tail.includes('`')
 }
 
 export function refusalMatch(text, patterns, maxLength = DEFAULT_REFUSAL_MAX_LENGTH) {
   const reply = String(text ?? '').trim()
   if (reply === '' || reply.length > maxLength) return undefined
-  const opening = reply.slice(0, OPENING + 80)
   for (const pattern of patterns) {
-    const match = pattern.exec(opening)
+    const match = pattern.exec(reply)
     if (!match || match.index > OPENING) continue
-    if (QUOTES.has(opening[match.index - 1])) continue
-    if (!standsAlone(reply, match.index)) continue
+    if (QUOTES.has(reply[match.index - 1])) continue
+    if (continuesWithCode(reply.slice(match.index + match[0].length))) continue
     return match[0]
   }
   return undefined

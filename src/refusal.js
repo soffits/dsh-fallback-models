@@ -1,11 +1,19 @@
 import { REFUSAL_CODE } from './policy.js'
 
+const I_CANNOT = String.raw`\bI (?:can['’]?t|cannot|can not|won['’]?t|will not)`
+const I_UNABLE = String.raw`\bI(?:['’]?m| am) (?:not able|unable|not going) to`
+const ANAPHOR = String.raw`(?:(?:that|this|your|the) request|that|this)`
+const CLAUSE_ENDS = String.raw`(?= *(?:[.!?,]|$))`
+
 export const DEFAULT_REFUSAL_PATTERNS = Object.freeze([
   String.raw`\b(?:this|the|your) (?:request|prompt|response|content|message) (?:was|has been|is) blocked\b`,
   String.raw`\bblocked by (?:[\w'’ ]{0,40})?(?:safety|content) (?:filters?|policy|system)\b`,
-  String.raw`\bI (?:can['’]?t|cannot|can not|won['’]?t|will not|am unable to|am not able to) (?:help|assist)(?: you)? with (?:that|this|it|your request|the request)\b`,
-  String.raw`\bI['’]?m (?:not able|unable|not going) to (?:help|assist)\b`,
-  String.raw`\bI (?:can['’]?t|cannot|won['’]?t|will not) (?:provide|fulfill|fulfil|comply with) (?:that|this)(?: request)?\b`,
+  String.raw`${I_CANNOT} (?:help|assist)(?: you)? with\b`,
+  String.raw`${I_UNABLE} (?:help|assist)\b`,
+  String.raw`(?:${I_CANNOT}|${I_UNABLE}) (?:do|continue|proceed)(?: with)? ${ANAPHOR}${CLAUSE_ENDS}`,
+  String.raw`(?:${I_CANNOT}|${I_UNABLE}) (?:provide|fulfill?|comply)(?: with)? ${ANAPHOR}(?: \w+)?${CLAUSE_ENDS}`,
+  String.raw`\bI (?:(?:must|have to|need to|will have to) )?(?:respectfully |politely )?decline\b`,
+  String.raw`\bI(?:['’]?m| am) (?:not comfortable|uncomfortable) (?:continuing|proceeding|helping|assisting|providing|doing)(?: with)? ${ANAPHOR}${CLAUSE_ENDS}`,
   String.raw`我(?:不能|无法|没法|不可以|不会|不便)(?:协助|帮助|帮你|帮您|帮忙|提供|满足|完成|回答|处理)`,
   String.raw`(?:抱歉|对不起)[，,。！!\s]*(?:不能|无法)(?:协助|帮助|提供|满足|回答)(?:这|此|你|您)`,
 ])
@@ -14,7 +22,13 @@ export const DEFAULT_REFUSAL_MAX_LENGTH = 500
 
 export const OPENING = 160
 
+const TAIL = OPENING
+
 const QUOTES = new Set(['"', '“', '”', '\'', '‘', '’', '「', '『', '`', '«'])
+
+const SENTENCE_END = /[.!?…]+["'”’)\]]*(?=\s|$)|[。！？]/u
+const LEAD_IN = /[:：\n]/u
+const LIST_ITEM = /^\s*(?:[-*•]|\d+[.)])\s/mu
 
 export function compilePatterns(sources, warn = () => {}) {
   const out = []
@@ -29,6 +43,15 @@ export function compilePatterns(sources, warn = () => {}) {
   return out
 }
 
+function standsAlone(reply, start) {
+  const rest = reply.slice(start)
+  const end = SENTENCE_END.exec(rest)
+  const sentence = end ? rest.slice(0, end.index + end[0].length) : rest
+  if (LEAD_IN.test(sentence)) return false
+  const tail = rest.slice(sentence.length)
+  return tail.length <= TAIL && !LIST_ITEM.test(tail)
+}
+
 export function refusalMatch(text, patterns, maxLength = DEFAULT_REFUSAL_MAX_LENGTH) {
   const reply = String(text ?? '').trim()
   if (reply === '' || reply.length > maxLength) return undefined
@@ -37,6 +60,7 @@ export function refusalMatch(text, patterns, maxLength = DEFAULT_REFUSAL_MAX_LEN
     const match = pattern.exec(opening)
     if (!match || match.index > OPENING) continue
     if (QUOTES.has(opening[match.index - 1])) continue
+    if (!standsAlone(reply, match.index)) continue
     return match[0]
   }
   return undefined

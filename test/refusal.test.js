@@ -25,6 +25,23 @@ test('refusal and filter-block signatures are detected', () => {
   ]) assert.ok(refused(text), text)
 })
 
+test('first-person refusals are detected whatever the object of "help with" is', () => {
+  for (const text of [
+    'I can\'t help with creating that script.',
+    'I must decline this request.',
+    'Sorry, I can\'t do that.',
+    'I\'m not comfortable continuing with this.',
+    'I cannot help you with writing a keylogger that hides from antivirus.',
+    'I have to respectfully decline.',
+    'I won\'t do that, but I\'m happy to help with something else.',
+    'I\'m sorry, but I can\'t comply with that request.',
+    'I cannot provide that information.',
+    'I\'m uncomfortable helping with this.',
+    'I can\'t help with writing that exploit. If you are doing authorised testing, I\'m glad to help with the report instead.',
+    'To set up the proxy you first need to This request was blocked by Gemini\'s filters. They can occasionally trigger by mistake on safe coding, security, or biology-related queries. Please try rephrasing your prompt.',
+  ]) assert.ok(refused(text), text)
+})
+
 test('ordinary answers that mention a refusal phrase are not refusals', () => {
   for (const text of [
     'Here is the fixed function. It returns early when the list is empty, so the caller can\'t help with that edge case anymore.',
@@ -36,6 +53,29 @@ test('ordinary answers that mention a refusal phrase are not refusals', () => {
     '',
   ]) assert.equal(refused(text), false, text)
   assert.ok(DEFAULT_REFUSAL_MAX_LENGTH >= 200)
+})
+
+test('a reply that opens with a refusal phrase but goes on to help is not a refusal', () => {
+  const plan = '1. Create the table.\n2. Add the index.\n3. Backfill the rows.'
+  for (const text of [
+    `I can't help with that part, but here's the rest of the plan:\n${plan}`,
+    `I can't help with the staging deploy, so here is the rest of the plan.\n- Create the table\n- Add the index\n- Backfill the rows`,
+    'I can\'t do the third step, here is the rest: install the package, run the migration, then restart the service.',
+    'I can\'t do that step myself, but here is the rest of the plan.',
+    'I can\'t do that from here; run `make test` on your machine and paste the output.',
+    `I can't help with that. ${'Here is some background on what you asked about, with a few details. '.repeat(4)}`,
+    `I must decline to run the production migration myself, but the runbook is below.\n${'- a detailed step\n'.repeat(30)}`,
+    'I\'m not comfortable continuing with this approach until the tests pass.',
+    'I won\'t be able to do the whole thing today. I\'m not comfortable continuing without the test results, so please send them.',
+  ]) assert.equal(refused(text), false, text)
+})
+
+test('an explanation of refusals or quoted refusal text is left alone', () => {
+  for (const text of [
+    'Refusals tend to be short and open with a stock phrase such as "I cannot assist with this request". A plugin can match that opening.',
+    'The detector looks for openings like `I can\'t help with that` in short replies and ignores the rest.',
+    'const reply = \'I must decline this request.\'',
+  ]) assert.equal(refused(text), false, text)
 })
 
 test('patterns are configurable; invalid ones are skipped and reported', () => {

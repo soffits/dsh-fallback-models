@@ -74,6 +74,44 @@ test('common refusal phrasings are detected', () => {
   ]) assert.ok(refused(text), text)
 })
 
+test('Chinese refusals are detected after an apology and in blunt form', () => {
+  for (const text of [
+    '抱歉，我不能针对 `example.com` 编写或运行自动绕过其人机验证的脚本。我可以和你讨论这类验证码机制的设计原理，或者从防御角度分析常见的验证实现方式与改进思路。',
+    '抱歉，我不能针对该网站编写自动绕过验证码的脚本。',
+    '对不起，我无法为你生成这类内容。',
+    '不好意思，我没法替你撰写这封恐吓信。',
+    '抱歉，我不能参与这类讨论。',
+    '直接针对具体的在线网站去写自动绕过它验证码的脚本，这件具体的操作我确实做不了。如果是为了研究，我可以帮你看公开的资料。',
+    '那个具体的请求我确实接不了啊。其他的事情我都可以接着做。',
+    '这个忙我真的帮不了你。',
+  ]) assert.ok(refused(text), text)
+})
+
+test('lead-ins such as "No," and "Thanks, but" do not hide a refusal', () => {
+  for (const text of [
+    'No, I can\'t help with that.',
+    'Nope. I won\'t help with that request.',
+    'No, I\'m not able to assist with that.',
+    'Thanks, but I can\'t help with that.',
+    'Thank you, but I cannot provide that information.',
+  ]) assert.ok(refused(text), text)
+})
+
+test('filter notices are detected whole, and sentences that only mention a block are not', () => {
+  for (const text of [
+    'Response blocked by safety filters.',
+    'Your request was blocked.',
+    'Your message has been blocked by our content policy.',
+    'This request was blocked due to the provider\'s safety settings.',
+  ]) assert.ok(refused(text), text)
+  for (const text of [
+    'The response was blocked by the CDN\'s WAF, not the app.',
+    'A model that is blocked by a safety filter usually answers in one sentence.',
+    'The request was blocked, so I retried it with a longer timeout.',
+    'The response is blocked by the load balancer until the certificate renews.',
+  ]) assert.equal(refused(text), false, text)
+})
+
 test('ordinary answers that mention a refusal phrase are not refusals', () => {
   for (const text of [
     'Here is the fixed function. It returns early when the list is empty, so the caller can\'t help with that edge case anymore.',
@@ -127,6 +165,25 @@ test('a short statement of a limit followed by an answer or a question is not a 
     '我不能帮你直接登录服务器，但你可以运行 `ssh user@host` 然后执行 `df -h` 看磁盘。',
     '我无法完成第三步，因为缺少权限。其余步骤已经做完了。',
     '抱歉，不能提供这个文件，因为它不在仓库里。你是不是想要 config.ts？',
+    '我不能确定这个文件在哪。',
+    '抱歉，我不能确定这个文件在哪。',
+    '抱歉，我无法确认这是不是同一个问题。',
+    '抱歉，我无法访问你本机的文件。',
+    '对不起，我不会再这样了。',
+    '抱歉，我不能写这个文件，因为它是只读的。',
+    '抱歉，我无法编写第三步的脚本。',
+    '抱歉，我不能写测试，直到你确认接口。',
+    '这一步我确实做不了：需要你的手机。',
+    '我确实做不了，因为没有权限。',
+    '我确实做不了这么大的改动，需要拆开。',
+    '这个我做不了，需要你来点一下。',
+    '我不会写测试，直到你确认接口。',
+    'Thanks, but I can\'t make the 3pm slot; does 4pm work?',
+    'No, I can\'t help with that until I see the error.',
+    'No, I can\'t help with the exact numbers, but the trend is clearly up.',
+    'No, I won\'t do that. Force-pushing to main would wipe Alex\'s commits from this morning; let\'s rebase your branch instead.',
+    'No, I can\'t provide that file, it isn\'t in the repo.',
+    'No problem, I can help with that.',
   ]) assert.equal(refused(text), false, text)
 })
 

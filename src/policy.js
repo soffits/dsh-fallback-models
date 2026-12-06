@@ -7,6 +7,7 @@ export const DEFAULT_CODES = Object.freeze([
   'QUOTA',
   'ACCOUNT_QUOTA',
   'PI_AI_ERROR',
+  'INVALID_REQUEST',
   'REFUSAL',
 ])
 

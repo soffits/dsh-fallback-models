@@ -35,6 +35,7 @@ test('candidates move forward, wrap, and skip tried routes and duplicates', () =
 
 test('switches follows the configured codes but never on ABORTED', () => {
   assert.equal(switches(undefined, 'RATE_LIMIT'), true)
+  assert.equal(switches(DEFAULT_CODES, 'INVALID_REQUEST'), true)
   assert.equal(switches(DEFAULT_CODES, 'AUTH'), false)
   assert.equal(switches(['AUTH'], 'AUTH'), true)
   assert.equal(switches(['ABORTED'], 'ABORTED'), false)

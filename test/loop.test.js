@@ -129,17 +129,19 @@ test('after DSH retries run out, the work continues on the next model and return
   assert.equal(adapter.calls.at(-1), 'main/m1')
 })
 
-test('each model is tried once; when all fail the turn ends with the error and the model is restored', async (t) => {
-  const { agent, adapter } = await host(t, {
-    'main/m1': 'QUOTA', 'backup/b1': 'QUOTA', 'spare/s1': 'QUOTA',
-  }, {
-    chain: [{ provider: 'backup', model: 'b1' }, { provider: 'spare', model: 's1' }, { provider: 'main', model: 'm1' }],
+for (const code of ['QUOTA', 'INVALID_REQUEST']) {
+  test(`each model is tried once; when all fail with ${code} the turn ends with the error and the model is restored`, async (t) => {
+    const { agent, adapter } = await host(t, {
+      'main/m1': code, 'backup/b1': code, 'spare/s1': code,
+    }, {
+      chain: [{ provider: 'backup', model: 'b1' }, { provider: 'spare', model: 's1' }, { provider: 'main', model: 'm1' }],
+    })
+    await runTurn(agent, 'hi')
+    assert.deepEqual(adapter.calls, ['main/m1', 'backup/b1', 'spare/s1'])
+    assert.deepEqual(turnEnds(agent).map(reason => reason.kind), ['aborted', 'aborted', 'error'])
+    assert.deepEqual(agent.model.current(), { provider: 'main', model: 'm1' })
   })
-  await runTurn(agent, 'hi')
-  assert.deepEqual(adapter.calls, ['main/m1', 'backup/b1', 'spare/s1'])
-  assert.deepEqual(turnEnds(agent).map(reason => reason.kind), ['aborted', 'aborted', 'error'])
-  assert.deepEqual(agent.model.current(), { provider: 'main', model: 'm1' })
-})
+}
 
 test('codes outside the list never switch', async (t) => {
   const { agent, adapter } = await host(t, { 'main/m1': 'AUTH' }, {

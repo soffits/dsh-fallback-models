@@ -4,9 +4,9 @@ Known gaps and leftovers, newest first.
 
 ## Refusal detection
 
-- The filter-notice patterns are unanchored and fire on plain mentions: "The response was blocked by the CDN's WAF, not the app" and "A model that is blocked by a safety filter usually answers in one sentence". Requiring the notice to open its sentence would fix both.
 - The open object of "help with" and "provide" also matches a flat statement of a limit that is the whole reply ("I can't provide real-time stock prices."). Another model usually says the same, so it only costs a retry.
-- A refusal after a lead-in other than an apology ("No, I can't help with that", "Thanks, but I can't ...") is missed, and so is a bare "I won't write malware." without the ", even for ..." intensifier.
-- Real Chinese refusals the patterns miss, found by scanning real replies: an apology plus 不能 with a verb outside the few the pattern knows ("抱歉，我不能针对…编写…脚本"), blunt forms like "确实做不了" and "确实接不了", and "我不会…". Widening the Chinese patterns needs must-not-fire cases such as "我不能确定这个文件在哪" and "我无法完成第三步，因为缺少权限".
+- A refusal after a lead-in other than an apology, "No," or "Thanks, but" ("Sure, but I can't ...") is missed, and so is a bare "I won't write malware." without the ", even for ..." intensifier.
+- Chinese refusals the patterns still miss. A scan of real replies found four in one session (three Gemini, one DeepSeek); two match now, an apology plus 不能 and 编写, and 确实做不了. The 确实接不了 one is missed because of the code rule below, and the DeepSeek one ("但我不会派…去写那个脚本，这是我自己的判断") because "我不会" + verb is as often a promise as a refusal. Also missed: a refusal without an apology ("我不能针对…编写…脚本。"), 做不了 and 接不了 without 确实 or 真的, and idioms like "跨不过这条线". Matching these would turn plain limits ("这一步我做不了：…") into refusals.
+- A code span anywhere after a refusal makes the reply count as help. A real refusal ("那个具体的请求我确实接不了。" followed by an offer of other work that named a session id in backticks) was missed for that reason.
 - Refusals in languages other than English, Chinese and French need the user's own `refusalPatterns`.
-- No real model output has been run through the patterns; the test replies are written by hand.
+- The patterns were run over 6,368 real short replies from one home, almost all Claude's, so they say little about how other models word a refusal.

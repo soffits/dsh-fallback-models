@@ -9,8 +9,8 @@ window.__ModuleLoader__.load({
     const KEY = '@soffits/dsh-fallback-models#fallback-models'
     const STYLE_ID = 'dsh-fallback-models'
 
-    const DEFAULT_CODES = ['RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT', 'EMPTY_RESPONSE', 'QUOTA', 'ACCOUNT_QUOTA', 'PI_AI_ERROR', 'REFUSAL']
-    const OPTIONAL_CODES = ['AUTH', 'INVALID_REQUEST', 'CONTEXT_WINDOW_EXCEEDED']
+    const DEFAULT_CODES = ['RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT', 'EMPTY_RESPONSE', 'QUOTA', 'ACCOUNT_QUOTA', 'PI_AI_ERROR', 'INVALID_REQUEST', 'REFUSAL']
+    const OPTIONAL_CODES = ['AUTH', 'CONTEXT_WINDOW_EXCEEDED']
     const NODE_KIND = 'dsh-fallback-models'
     const REASON_PREFIX = 'dsh-fallback-models:'
     const REASON = /^dsh-fallback-models: (\S+) (failed|refused to answer) \(([A-Za-z0-9_]+)\); continuing on (\S+)$/
@@ -43,7 +43,7 @@ window.__ModuleLoader__.load({
       'scope.turn': 'Go back to the session\'s own model when that turn ends',
       'scope.session': 'Keep the fallback for the rest of the session',
       'codes.title': 'Switch on these failures',
-      'codes.help': 'DSH\'s own retries run first. A cancelled request never switches. Rejected credentials and invalid requests are off by default, because switching would hide a problem you probably want to fix.',
+      'codes.help': 'DSH\'s own retries run first. A cancelled request never switches. Rejected credentials are off by default, because switching would hide a problem you probably want to fix.',
       'code.RATE_LIMIT': 'Rate limited',
       'code.SERVER': 'Provider server error',
       'code.TIMEOUT': 'Timed out',
@@ -52,6 +52,7 @@ window.__ModuleLoader__.load({
       'code.QUOTA': 'Quota or balance used up',
       'code.ACCOUNT_QUOTA': 'Account quota used up',
       'code.PI_AI_ERROR': 'Other provider error (for example, model not found)',
+      'code.INVALID_REQUEST': 'Request rejected as invalid',
       'code.REFUSAL': 'Refused or filter-blocked answer',
       'banner.error.title': 'Model switched: {from} failed',
       'banner.error.body': 'The request failed ({code}). The work continues on {to}.',
@@ -60,7 +61,6 @@ window.__ModuleLoader__.load({
       'banner.other': 'Model switched: {reason}',
       'code.AUTH': 'Authentication failed',
       'code.CONTEXT_WINDOW_EXCEEDED': 'Context window exceeded',
-      'code.INVALID_REQUEST': 'Request rejected as invalid',
       'catalog.loading': 'Loading models…',
       'catalog.error': 'Could not load the model list: {message}',
       'catalog.partial': 'Some providers did not answer; their models are missing from the lists.',
@@ -100,7 +100,7 @@ window.__ModuleLoader__.load({
       'scope.turn': '这一轮结束后回到会话原来的模型',
       'scope.session': '本会话之后一直用备用模型',
       'codes.title': '遇到这些失败时切换',
-      'codes.help': 'DSH 自己的重试先进行。取消的请求从不切换。凭据被拒和无效请求默认不切换，因为切换会掩盖你多半想修好的问题。',
+      'codes.help': 'DSH 自己的重试先进行。取消的请求从不切换。凭据被拒默认不切换，因为切换会掩盖你多半想修好的问题。',
       'code.RATE_LIMIT': '被限流',
       'code.SERVER': '提供方服务器错误',
       'code.TIMEOUT': '超时',
@@ -109,6 +109,7 @@ window.__ModuleLoader__.load({
       'code.QUOTA': '额度或余额用完',
       'code.ACCOUNT_QUOTA': '账户额度用完',
       'code.PI_AI_ERROR': '其他提供方错误（例如找不到模型）',
+      'code.INVALID_REQUEST': '请求被判为无效',
       'code.REFUSAL': '回答被拒绝或被过滤',
       'banner.error.title': '已切换模型：{from} 失败',
       'banner.error.body': '请求失败（{code}），改由 {to} 继续。',
@@ -117,7 +118,6 @@ window.__ModuleLoader__.load({
       'banner.other': '已切换模型：{reason}',
       'code.AUTH': '认证失败',
       'code.CONTEXT_WINDOW_EXCEEDED': '超出上下文窗口',
-      'code.INVALID_REQUEST': '请求被判为无效',
       'catalog.loading': '正在加载模型…',
       'catalog.error': '无法加载模型列表：{message}',
       'catalog.partial': '部分提供方没有响应，列表里缺少它们的模型。',

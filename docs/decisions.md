@@ -27,4 +27,4 @@ Implementation choices and their reasons. One line each, grouped by system; a ne
 - "No, I can't help with that." counts as a refusal like the apology form; a bare "I can't do that" or "I won't do that" still needs an apology.
 - A Chinese refusal with an open object (anything up to the full stop) needs an apology and a verb of making or doing for the user (写, 生成, 讨论, ...): "我不能确定…" and "我无法访问…" report a limit of knowledge or access and stay answers. The full stop ends the sentence only before a space or the end, so a domain or file name in the object does not cut it.
 - 做不了, 接不了 and 帮不了 count only with 确实, 真的, 实在 or 的确: without the intensifier "这一步我做不了：…" is a limit with a reason.
-- There is no Chinese pattern for "我不会" + verb, for the reason a bare "I won't write ..." has none: it is as often a promise ("我不会再碰那个配置") as a refusal.
+- "我不会" + verb without an apology is not matched, for the reason a bare "I won't write ..." is not: it is as often a promise ("我不会再碰那个配置") as a refusal.

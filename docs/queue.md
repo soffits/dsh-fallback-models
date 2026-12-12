@@ -4,7 +4,8 @@ Known gaps and leftovers, newest first.
 
 ## Which conversations fall back
 
-- A subagent that runs on a model its tool sets as the child default (a configured `agentOptions` route) differs from `agentDefaultModel`, so it counts as named and never falls back, though nobody picked it per call. DSH records no difference between that and a model named in the call; revisit when DSH marks a route's origin.
+- DSH can skip a selection event if someone chooses the current model, or write one on a configured resume. Without an explicit origin for a selection, a silent choice of the default can still fall back and a recorded resume pins the chat. Revisit when DSH exposes intent.
+- Earlier versions did not mark automatic restores. If an old chat has a recorded selection, it stays pinned after an upgrade.
 
 ## Refusal detection
 

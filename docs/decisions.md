@@ -4,20 +4,18 @@ Implementation choices and their reasons. One line each, grouped by system; a ne
 
 ## Notifications
 
-- `notify.to` empty sends to the switching conversation's own place, set sends to that fixed address: one field covers both, and the fixed form keeps working for setups without per-conversation places.
-- The place comes from the notify service's `topics()` list (`sessionId` to `threadId`/`chatId`), not a new service method: dsh-telegram-bot already provides it, so no other plugin has to change.
-- A subagent's switch goes to its nearest ancestor with a place, so it is seen where the work was asked for; nothing is sent when no session in the chain has one, rather than falling back to some other channel.
-- The parent chain follows `parentSession` only on headers with `origin: 'subagent'`, because DSH documents that an ordinary fork may keep its source id there while being its own conversation.
-- Parent headers are read from the live agent registry first and from `sessionPersistence.stat` second (header only, no log read), both looked up optionally so the plugin still loads without them.
-- The walk stops after 32 links and on a repeated id, so a broken or cyclic lineage cannot hang a notice.
+- By default a switch notice goes to the topic bound to the chat. A fixed `notify.to` also works with services that have no `topics()` method.
+- Match the session ID directly against the topic list. Only top-level chats can switch, and a fork may have a different audience from its parent.
 
 ## Which conversations fall back
 
-- Fallback applies only when the conversation's own route at the start of the failing turn equals `agentDefaultModel.currentSelection()` (provider and model); any other route counts as named. DSH records nothing that marks a model as chosen on purpose: `open_session` and `prompt_session` only call `agent.model.select()`, whose `model/selection` event this plugin's own switch and restore also write and config-driven resumes write too, and a subagent given a model, or inheriting the parent's, gets plain `AgentOptions` values with no event. The default route is the one comparison that survives all of these.
-- A named model that equals the default is not told apart from it, and a host without `agentDefaultModel` falls back nowhere: when the comparison cannot be made, the safe side is no fallback, since a wrong switch spends money on a model family the person may have ruled out.
-- A session that stayed on a fallback in `session` scope is remembered in memory with its starting route and counts as that route only while it is still on the model the plugin moved it to, so a model chosen afterwards pins it. After a restart that memory is gone and the session stays where it is.
-- The refusal watcher applies the same test before it hides a reply, so a named model's refusal stays the answer.
-- No option turns this off: a switch away from a model someone named is never what they asked for.
+- Use a DSH session projection with a Zod state schema. It can replay session history after a restart and supply the current decision synchronously on the failure path.
+- Skip inherited events and exclude `origin: subagent` or a positive `delegationDepth`. An ordinary fork can have a `parentSession` too.
+- The first prompt identifies the session. A `user` or `retry` message from the owner or a channel user starts a chat. An agent's `dsh-session` principal and a `schedule` source identify tasks even when the route matches the default. DSH has no per-task fallback setting.
+- Check the current turn too. Automation in an existing chat stays on its model for that turn. Runtime context and notices can accompany a prompt without changing its sender.
+- Compare provider and model with `agentDefaultModel.currentSelection()` and pin external `model/selection` events. The Web picker can change the host default at the same time it changes the chat. If the default is unavailable, leave the model alone.
+- Remember each live fallback by its selection sequence and original model. Its continuation notice identifies that selection and, in turn scope, the expected restore route. Replay recognizes the matching selection immediately after the turn ends. A later selection pins the chat, and a restart during an active switch leaves the model in place.
+- Use the same check for error recovery and refusal detection, including after resolving a candidate. A user can pick a model while the provider is loading.
 
 ## Failure codes
 

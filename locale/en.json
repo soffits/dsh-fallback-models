@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Fallback models",
-    "description": "When a model request still fails after DSH's own retries (rate limit, server error, timeout, used-up quota), or the model refuses to answer, the work continues on the next model in your fallback list instead of ending the turn, and the conversation shows a banner saying which model took over."
+    "description": "Choose backup models for chats on the default model. If DSH runs out of retries or the model refuses to answer, a banner shows which model takes over. Tasks and chats with a model you picked stay on that model."
   }
 }

@@ -56,6 +56,7 @@ function failedRoute(agent, provider) {
 export function installFallback(ctx, config) {
   const logger = ctx.logger('fallback-models')
   const chains = new Map()
+  const moved = new WeakMap()
   let disposed = false
 
   function settings() {
@@ -88,6 +89,27 @@ export function installFallback(ctx, config) {
     } catch {
       return undefined
     }
+  }
+
+  function hostDefault() {
+    try {
+      return ctx.get('agentDefaultModel')?.currentSelection?.() ?? undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  function startingRoute(session, state, failed) {
+    if (state !== undefined) return state.original
+    const previous = moved.get(session)
+    return previous !== undefined && sameRoute(previous.target, failed) ? previous.original : failed
+  }
+
+  function mayFallBack(session, state, failed) {
+    const start = startingRoute(session, state, failed)
+    if (sameRoute(hostDefault(), start)) return true
+    logger.debug('%s is not the host default model: no fallback', routeLabel(start))
+    return false
   }
 
   async function pick(list, tried, signal) {
@@ -128,6 +150,7 @@ export function installFallback(ctx, config) {
     const session = agent.session
     const failed = failedRoute(agent, provider)
     let state = chains.get(session)
+    if (!mayFallBack(session, state, failed)) return downstream
     if (state === undefined) {
       const original = agent.model.current()
       state = { original: original ? toSelection(original) : failed, tried: new Set(), target: undefined, turn }
@@ -144,6 +167,7 @@ export function installFallback(ctx, config) {
     state.target = target
     state.turn = turn
     chains.set(session, state)
+    moved.set(session, { original: state.original, target })
     const reason = switchReason(failed, target, failure)
     try {
       agent.model.select(target)
@@ -194,7 +218,9 @@ export function installFallback(ctx, config) {
     const chain = chainFor(current, presetOf(agent))
     if (chain.length === 0) return false
     const failed = { provider: options.provider, model: options.model }
-    const tried = new Set(chains.get(agent.session)?.tried ?? [])
+    const state = chains.get(agent.session)
+    if (!mayFallBack(agent.session, state, failed)) return false
+    const tried = new Set(state?.tried ?? [])
     tried.add(routeKey(failed))
     const target = await pick(candidates(chain, failed, tried), tried, signal ?? new AbortController().signal)
     return target !== undefined
@@ -240,6 +266,7 @@ export function installFallback(ctx, config) {
     if (!agent || state.target === undefined) return
     try {
       if (!sameRoute(agent.model.current(), state.target)) return
+      moved.delete(agent.session)
       agent.model.select(state.original)
       logger.info('back to %s', routeLabel(state.original))
     } catch (error) {

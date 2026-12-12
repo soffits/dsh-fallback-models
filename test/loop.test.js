@@ -55,7 +55,7 @@ function userMessage(text) {
   }
 }
 
-async function host(t, behaviour, config, policy) {
+async function host(t, behaviour, config, policy, { defaultModel = { provider: 'main', model: 'm1' }, route = { provider: 'main', model: 'm1' } } = {}) {
   const ctx = new Context()
   t.after(() => ctx.dispose?.() ?? ctx.scope?.dispose?.())
   await mountAgentLoopTestDependencies(ctx)
@@ -65,6 +65,7 @@ async function host(t, behaviour, config, policy) {
     send: async (request) => { sent.push(request); return { ok: true } },
     topics: () => [...places].map(([sessionId, threadId]) => ({ chatId: -1, threadId, name: null, sessionId })),
   })
+  if (defaultModel !== null) ctx.provide('agentDefaultModel', { currentSelection: () => ({ ...defaultModel }) })
   const switched = []
   ctx.on(SWITCH_EVENT, info => switched.push(info))
   const adapter = new ScriptedAdapter(behaviour, policy)
@@ -72,7 +73,7 @@ async function host(t, behaviour, config, policy) {
   await ctx.plugin(LlmRetry)
   await ctx.plugin(plugin, config)
   const harness = await mountAgentLoopTestHarness(ctx)
-  const agent = await harness.create(SessionId(`s-${Math.random().toString(36).slice(2)}`), { provider: 'main', model: 'm1' })
+  const agent = await harness.create(SessionId(`s-${Math.random().toString(36).slice(2)}`), route)
   return { ctx, adapter, agent, harness, sent, switched, places }
 }
 
@@ -357,4 +358,77 @@ test('without notify.to, a subagent\'s switch is sent to the place of the conver
   await new Promise(resolve => setTimeout(resolve, 10))
   assert.equal(switched.length, 2)
   assert.equal(sent.length, 1)
+})
+
+const CHAIN = [{ provider: 'backup', model: 'b1' }, { provider: 'spare', model: 's1' }]
+
+test('a conversation on a model other than the host default never falls back', async (t) => {
+  const { agent, adapter, switched } = await host(t, { 'spare/s1': 'QUOTA' }, { chain: CHAIN }, undefined, {
+    route: { provider: 'spare', model: 's1' },
+  })
+  await runTurn(agent, 'hi')
+  assert.deepEqual(adapter.calls, ['spare/s1'])
+  assert.deepEqual(turnEnds(agent).map(reason => reason.kind), ['error'])
+  assert.equal(switched.length, 0)
+  assert.equal(events(agent, 'model/selection').length, 0)
+})
+
+test('a model selected for the conversation afterwards pins it too', async (t) => {
+  const { agent, adapter, switched } = await host(t, { 'backup/b1': 'SERVER' }, { chain: CHAIN })
+  agent.model.select({ provider: 'backup', model: 'b1' })
+  await runTurn(agent, 'hi')
+  assert.deepEqual(adapter.calls.filter(call => call !== 'backup/b1'), [])
+  assert.deepEqual(turnEnds(agent).map(reason => reason.kind), ['error'])
+  assert.equal(switched.length, 0)
+})
+
+test('a refusal from a conversation on a named model is kept as the answer', async (t) => {
+  const { agent, adapter, switched } = await host(t, { 'spare/s1': REFUSAL }, { chain: CHAIN }, undefined, {
+    route: { provider: 'spare', model: 's1' },
+  })
+  await runTurn(agent, 'write the scene')
+  assert.deepEqual(adapter.calls, ['spare/s1'])
+  assert.deepEqual(answers(agent), [REFUSAL.slice('text:'.length)])
+  assert.deepEqual(turnEnds(agent).map(reason => reason.kind), ['completed'])
+  assert.equal(switched.length, 0)
+})
+
+test('without a host default model there is nothing to compare with, so nothing falls back', async (t) => {
+  const { agent, adapter } = await host(t, { 'main/m1': 'SERVER' }, { chain: CHAIN }, undefined, { defaultModel: null })
+  await runTurn(agent, 'hi')
+  assert.deepEqual(adapter.calls, ['main/m1', 'main/m1', 'main/m1'])
+  assert.deepEqual(turnEnds(agent).map(reason => reason.kind), ['error'])
+})
+
+test('a conversation on the default model keeps its whole chain, in the turn and in session scope', async (t) => {
+  const turnScope = await host(t, { 'main/m1': 'QUOTA', 'backup/b1': 'QUOTA' }, { chain: CHAIN })
+  await runTurn(turnScope.agent, 'hi')
+  assert.deepEqual(turnScope.adapter.calls, ['main/m1', 'backup/b1', 'spare/s1'])
+  assert.equal(turnScope.switched.length, 2)
+
+  const sessionScope = await host(t, { 'main/m1': 'QUOTA', 'backup/b1': ['QUOTA', 'QUOTA'] }, { chain: CHAIN, scope: 'session' })
+  await runTurn(sessionScope.agent, 'hi')
+  assert.deepEqual(sessionScope.agent.model.current(), { provider: 'spare', model: 's1' })
+  await runTurn(sessionScope.agent, 'again')
+  assert.equal(sessionScope.switched.length, 2)
+})
+
+test('a session that stayed on a fallback in session scope still falls back from it', async (t) => {
+  const { agent, adapter, switched } = await host(t, { 'main/m1': 'QUOTA' }, { chain: CHAIN, scope: 'session' })
+  await runTurn(agent, 'hi')
+  assert.deepEqual(agent.model.current(), { provider: 'backup', model: 'b1' })
+  adapter.behaviour['backup/b1'] = 'QUOTA'
+  await runTurn(agent, 'again')
+  assert.deepEqual(adapter.calls.slice(-2), ['backup/b1', 'spare/s1'])
+  assert.equal(switched.length, 2)
+})
+
+test('a model chosen after a session-scope switch is not treated as the default', async (t) => {
+  const { agent, adapter, switched } = await host(t, { 'main/m1': 'QUOTA' }, { chain: CHAIN, scope: 'session' })
+  await runTurn(agent, 'hi')
+  agent.model.select({ provider: 'spare', model: 's1' })
+  adapter.behaviour['spare/s1'] = 'QUOTA'
+  await runTurn(agent, 'again')
+  assert.deepEqual(adapter.calls.slice(-1), ['spare/s1'])
+  assert.equal(switched.length, 1)
 })

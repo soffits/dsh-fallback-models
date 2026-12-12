@@ -11,6 +11,14 @@ Implementation choices and their reasons. One line each, grouped by system; a ne
 - Parent headers are read from the live agent registry first and from `sessionPersistence.stat` second (header only, no log read), both looked up optionally so the plugin still loads without them.
 - The walk stops after 32 links and on a repeated id, so a broken or cyclic lineage cannot hang a notice.
 
+## Which conversations fall back
+
+- Fallback applies only when the conversation's own route at the start of the failing turn equals `agentDefaultModel.currentSelection()` (provider and model); any other route counts as named. DSH records nothing that marks a model as chosen on purpose: `open_session` and `prompt_session` only call `agent.model.select()`, whose `model/selection` event this plugin's own switch and restore also write and config-driven resumes write too, and a subagent given a model, or inheriting the parent's, gets plain `AgentOptions` values with no event. The default route is the one comparison that survives all of these.
+- A named model that equals the default is not told apart from it, and a host without `agentDefaultModel` falls back nowhere: when the comparison cannot be made, the safe side is no fallback, since a wrong switch spends money on a model family the person may have ruled out.
+- A session that stayed on a fallback in `session` scope is remembered in memory with its starting route and counts as that route only while it is still on the model the plugin moved it to, so a model chosen afterwards pins it. After a restart that memory is gone and the session stays where it is.
+- The refusal watcher applies the same test before it hides a reply, so a named model's refusal stays the answer.
+- No option turns this off: a switch away from a model someone named is never what they asked for.
+
 ## Failure codes
 
 - `INVALID_REQUEST` switches by default: a provider's billing stop (Anthropic's "credit balance is too low") arrives as a plain 400 invalid request with no code of its own, and matching the message text is not allowed. A request that is bad on every model costs one rejected attempt per model and the switch notices, then ends the turn with the same error as before, since each model is tried once; several real invalid requests in the home's logs were specific to one route (a model that requires another thinking mode, a backend that does not know a tool), where another model helps.

@@ -8,8 +8,9 @@ import {
   DEFAULT_REFUSAL_MAX_LENGTH, DEFAULT_REFUSAL_PATTERNS, compilePatterns,
   toolSucceededThisTurn, watchRefusal,
 } from './refusal.js'
+import { NOTICE_KIND, chatProjection } from './chat.js'
 
-export const NOTICE_KIND = 'model-fallback'
+export { NOTICE_KIND }
 
 export const REASON_PREFIX = 'dsh-fallback-models'
 
@@ -28,7 +29,7 @@ function freeze(value) {
   return value
 }
 
-export function noticeMessage(from, to, failure) {
+export function noticeMessage(from, to, failure, { selectedAt, restore } = {}) {
   const text = isRefusal(failure)
     ? `[model fallback: the reply from ${routeLabel(from)} could not be used. `
       + `Continuing on ${routeLabel(to)}: answer the latest request.]`
@@ -41,7 +42,11 @@ export function noticeMessage(from, to, failure) {
     id: randomUUID(),
     role: 'user',
     content: [{ type: 'text', text }],
-    source: { kind: NOTICE_KIND, form: 'notice', summary: boundSummary(summary) },
+    source: {
+      kind: NOTICE_KIND, form: 'notice', summary: boundSummary(summary),
+      ...(selectedAt !== undefined && { selectedAt }),
+      ...(restore && { restore: routeKey(restore) }),
+    },
   })
 }
 
@@ -53,7 +58,8 @@ function failedRoute(agent, provider) {
   return { provider, model: current?.model ?? '' }
 }
 
-export function installFallback(ctx, config) {
+export async function installFallback(ctx, config) {
+  const chats = await ctx.sessionProjections.register(chatProjection)
   const logger = ctx.logger('fallback-models')
   const chains = new Map()
   const moved = new WeakMap()
@@ -99,17 +105,13 @@ export function installFallback(ctx, config) {
     }
   }
 
-  function startingRoute(session, state, failed) {
-    if (state !== undefined) return state.original
+  function mayFallBack(session, failed) {
+    const { chat, turn, selection } = chats.stateOf(session)
+    if (!chat || !turn) return false
     const previous = moved.get(session)
-    return previous !== undefined && sameRoute(previous.target, failed) ? previous.original : failed
-  }
-
-  function mayFallBack(session, state, failed) {
-    const start = startingRoute(session, state, failed)
-    if (sameRoute(hostDefault(), start)) return true
-    logger.debug('%s is not the host default model: no fallback', routeLabel(start))
-    return false
+    if (selection !== null && selection !== previous?.selection) return false
+    const start = previous && sameRoute(previous.target, failed) ? previous.original : failed
+    return sameRoute(hostDefault(), start)
   }
 
   async function pick(list, tried, signal) {
@@ -150,14 +152,14 @@ export function installFallback(ctx, config) {
     const session = agent.session
     const failed = failedRoute(agent, provider)
     let state = chains.get(session)
-    if (!mayFallBack(session, state, failed)) return downstream
+    if (!mayFallBack(session, failed)) return downstream
     if (state === undefined) {
-      const original = agent.model.current()
-      state = { original: original ? toSelection(original) : failed, tried: new Set(), target: undefined, turn }
+      const original = moved.get(session)?.original ?? agent.model.current() ?? failed
+      state = { original: toSelection(original), tried: new Set(), target: undefined, turn }
     }
     state.tried.add(routeKey(failed))
     const target = await pick(candidates(chain, failed, state.tried), state.tried, signal)
-    if (disposed || signal.aborted) return downstream
+    if (disposed || signal.aborted || !mayFallBack(session, failed)) return downstream
     if (target === undefined) {
       logger.warn('%s failed (%s); no untried fallback left', routeLabel(failed), failureText(failure))
       return downstream
@@ -167,12 +169,15 @@ export function installFallback(ctx, config) {
     state.target = target
     state.turn = turn
     chains.set(session, state)
-    moved.set(session, { original: state.original, target })
     const reason = switchReason(failed, target, failure)
     try {
+      const selectedAt = session.seq
       agent.model.select(target)
+      moved.set(session, { original: state.original, target, selection: selectedAt })
       agent.cancel({ kind: 'hook', reason }, { keepInbox: true })
-      const notice = noticeMessage(failed, target, failure)
+      const notice = noticeMessage(failed, target, failure, {
+        selectedAt, restore: current.scope === 'turn' && state.original,
+      })
       agent.followup(notice)
       if (agent.inbox.nextTurn[0]?.id !== notice.id && agent.inbox.remove(notice.id)) {
         agent.inbox.prepend('next-turn', notice)
@@ -219,11 +224,11 @@ export function installFallback(ctx, config) {
     if (chain.length === 0) return false
     const failed = { provider: options.provider, model: options.model }
     const state = chains.get(agent.session)
-    if (!mayFallBack(agent.session, state, failed)) return false
+    if (!mayFallBack(agent.session, failed)) return false
     const tried = new Set(state?.tried ?? [])
     tried.add(routeKey(failed))
     const target = await pick(candidates(chain, failed, tried), tried, signal ?? new AbortController().signal)
-    return target !== undefined
+    return target !== undefined && !disposed && !signal?.aborted && mayFallBack(agent.session, failed)
   }
 
   ctx.on('llm/stream', (options, next) => {
@@ -266,8 +271,10 @@ export function installFallback(ctx, config) {
     if (!agent || state.target === undefined) return
     try {
       if (!sameRoute(agent.model.current(), state.target)) return
-      moved.delete(agent.session)
+      const { session } = agent
+      if (chats.stateOf(session).selection !== moved.get(session)?.selection) return
       agent.model.select(state.original)
+      moved.delete(session)
       logger.info('back to %s', routeLabel(state.original))
     } catch (error) {
       logger.warn('could not restore %s: %s', routeLabel(state.original), error instanceof Error ? error.message : String(error))

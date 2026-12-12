@@ -1,6 +1,6 @@
 # dsh-fallback-models
 
-A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) plugin that adds a fallback-model chain. When a model request still fails after DSH uses up its own retries, work continues using the next model you listed instead of ending the turn with an error.
+A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) plugin that lets a chat continue on another model when the default model still fails after DSH's retries. You choose the fallback models and the order to try them in.
 
 - An ordered list of fallback models (provider, model, and optionally reasoning effort), set globally and, if you like, per agent preset.
 - Kicks in after DSH's retry plugin (`@deepseek-ai/dsh-llm-retry`) runs out of attempts, and only when a different model could plausibly fix the failure.
@@ -9,8 +9,8 @@ A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) plug
 - By default, once the turn needing the fallback ends, the session goes back to the model it started with.
 - Every switch shows a banner in the conversation, such as **Model switched: deepseek/deepseek-chat failed**, and can also be sent to another plugin's message service (a Telegram topic, for example).
 - You can change it through model pickers from the plugin's settings page or in the profile configuration.
-- Opt-in: an empty list, the default, leaves behavior unchanged, and the plugin ships with no models in it.
-- Only for conversations on the host's default model. A conversation that runs on a model someone named for it (a session opened on a chosen model, a model picked in the composer or switched through a prompt, a subagent started on its own model) never falls back: its failure ends the turn with the original error, and a refusal stays the answer. See "Which conversations fall back".
+- Fallback is off until you configure a list.
+- Only chats you start on the default model can switch. Tasks and chats with a model you picked keep the original error or reply. See [Which conversations fall back](#which-conversations-fall-back).
 
 ## Installation
 
@@ -50,7 +50,7 @@ The settings page lists models from DSH's catalog (the same set the model picker
 
 | Field | Default | Meaning |
 |---|---|---|
-| `chain` | `[]` | Fallback models tried in order. An empty value disables the plugin. Applies only to conversations on the host's default model. |
+| `chain` | `[]` | Models to try in order for chats on the host's default model. An empty list disables fallback unless a preset supplies its own list. |
 | `presets` | `{}` | Maps a preset id to a separate list that overrides `chain` for agents in that preset. An empty list turns fallback off for it. |
 | `scope` | `turn` | `turn`: switch back to the model the session started with when the fallback-using turn ends. `session`: keep the fallback until the session ends. |
 | `codes` | see below | Failure codes that cause a switch to another model. |
@@ -62,11 +62,13 @@ All fields apply at the next failure; DSH does not need a restart.
 
 ### Which conversations fall back
 
-DSH does not mark a model as chosen on purpose, so the plugin compares routes: a conversation falls back only when the model it was running at the start of the failing turn is the host's default model for new conversations (`agentDefaultModel`, the one the settings page and the model picker's default set). Anything else counts as named by whoever started or steered the work, and the plugin acts as if it were not installed: a failure ends the turn with its own error, and a refusal is kept as the answer. That covers sessions opened on a model, models picked in the composer, a model switch through a prompt, and subagents on a model other than the default. A conversation that fell back in `session` scope keeps its standing as long as it stays on the model the plugin moved it to.
+You can use a fallback list in a Web chat or a channel such as a Telegram topic. The chat must start with a message from a person. A scheduled job or an agent sending a prompt into that chat cannot trigger a switch. When you send your next message, the list applies again.
 
-Two limits come from what DSH records. A model named on purpose that happens to be the default one cannot be told apart from the default, so it falls back. Without the `agentDefaultModel` service (a host that does not provide it) there is nothing to compare with, so nothing falls back.
+Subagents, workflow children, scheduled sessions and sessions an agent opens with `open_session` keep their own model, even when they use the default. This also applies if you write to one of those sessions later. There is no per-task override.
 
-There is no setting to turn this off.
+Picking a model pins the chat, even if the picker also saves it as the new default. The plugin checks both the selection events DSH records and the provider and model of the host default (`agentDefaultModel`). Without that service it leaves the chat alone. With `scope: session`, the plugin remembers the starting model while the chat stays on the fallback it selected.
+
+DSH can omit the selection event when you choose the model already in use. If that model is also the default, the plugin cannot tell you picked it. Conversely, DSH can record a selection when resuming a chat from configuration. That pins the chat too.
 
 ### Failures that cause a switch
 
@@ -127,8 +129,8 @@ The plugin depends on no other plugin. Each switch is also:
 
 Where the message goes depends on `to`:
 
-- Empty (the default): to the conversation the switch happened in. The service has to say where conversations live through a `topics()` method that returns `[{ sessionId, threadId, chatId }]`, as the topic service of [dsh-telegram-bot](https://github.com/soffits/dsh-telegram-bot) (`telegramTopics`) does; the message goes to the entry bound to the session, with `to` set to its `threadId` and `chat` to its `chatId`. When a subagent's model is switched, the plugin follows the subagent's parents up to the nearest conversation that has an entry and sends there, saying it happened in a subagent. A conversation with no entry anywhere up its chain, such as one opened only in the Web UI, gets no message. Ordinary forks count as conversations of their own.
-- Set: every message goes to that one address, such as a topic's thread id, whatever conversation it came from.
+- Leave `to` empty to send each notice to the chat where the switch happened. The service's `topics()` method must return `[{ sessionId, threadId, chatId }]`, as `telegramTopics` in [dsh-telegram-bot](https://github.com/soffits/dsh-telegram-bot) does. The plugin sends to the matching session's `threadId` and `chatId`. If the session has no topic, it skips the notice.
+- Set `to` to send all notices to one address, such as a topic's thread ID.
 
 ### What reaches the model
 

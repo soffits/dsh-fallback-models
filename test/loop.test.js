@@ -46,12 +46,12 @@ class ScriptedAdapter extends LlmAdapter {
   }
 }
 
-function userMessage(text) {
+function userMessage(text, source = { kind: 'user' }) {
   return {
     id: `m-${Math.random().toString(36).slice(2)}`,
     role: 'user',
     content: [{ type: 'text', text }],
-    source: { kind: 'user' },
+    source,
   }
 }
 
@@ -77,8 +77,8 @@ async function host(t, behaviour, config, policy, { defaultModel = { provider: '
   return { ctx, adapter, agent, harness, sent, switched, places }
 }
 
-async function runTurn(agent, text) {
-  agent.followup(userMessage(text))
+async function runTurn(agent, text, source) {
+  agent.followup(userMessage(text, source))
   for (let i = 0; i < 5; i++) {
     await agent.whenIdle()
     await new Promise(resolve => setTimeout(resolve, 10))
@@ -333,34 +333,88 @@ test('an error switch is announced once, with the error wording, and a missing n
   assert.equal(other.switched.length, 1)
 })
 
-test('without notify.to, a subagent\'s switch is sent to the place of the conversation that started it', async (t) => {
-  const { adapter, agent: root, harness, sent, switched, places } = await host(t, {}, {
-    chain: [{ provider: 'backup', model: 'b1' }],
-    notify: { via: 'testNotifier' },
+const CHAIN = [{ provider: 'backup', model: 'b1' }, { provider: 'spare', model: 's1' }]
+const DELEGATED = { kind: 'user', principal: { kind: 'dsh-session', channel: 'dsh', id: 'caller' } }
+
+test('only the person in the topic can trigger a switch, even when a child uses the same default', async (t) => {
+  const { agent, harness, sent, switched, places } = await host(t, { 'main/m1': 'QUOTA' }, {
+    chain: CHAIN, notify: { via: 'testNotifier' },
   })
-  places.set(String(root.session.id), 196576)
-  const child = await harness.create(SessionId(`c-${Math.random().toString(36).slice(2)}`), { provider: 'main', model: 'm1' }, {
-    parentSession: root.session.id, origin: 'subagent', delegationDepth: 1,
+  places.set(String(agent.session.id), 12)
+  const child = await harness.create(SessionId('child'), { provider: 'main', model: 'm1' }, {
+    parentSession: agent.session.id, origin: 'subagent', delegationDepth: 1,
   })
-  adapter.behaviour['main/m1'] = 'QUOTA'
-  await runTurn(child, 'look into it')
-  await new Promise(resolve => setTimeout(resolve, 10))
-  assert.equal(turnEnds(child).at(-1).kind, 'completed')
+  await runTurn(child, 'hi')
+  assert.equal(turnEnds(child).at(-1).kind, 'error')
+  assert.equal(events(child, 'model/selection').length, 0)
+  assert.equal(switched.length, 0)
+  assert.equal(sent.length, 0)
+  await runTurn(agent, 'hi', { kind: 'user', principal: { kind: 'telegram-user', id: 'sender' } })
   assert.equal(switched.length, 1)
   assert.equal(sent.length, 1)
-  assert.equal(sent[0].to, '196576')
+  assert.equal(sent[0].to, '12')
   assert.equal(sent[0].chat, -1)
-  assert.match(sent[0].text, new RegExp(`in a subagent of this conversation \\(session ${child.session.id}\\)`))
-
-  places.clear()
-  adapter.behaviour['main/m1'] = 'QUOTA'
-  await runTurn(child, 'again')
-  await new Promise(resolve => setTimeout(resolve, 10))
-  assert.equal(switched.length, 2)
-  assert.equal(sent.length, 1)
+  assert.match(sent[0].text, /in this conversation/)
 })
 
-const CHAIN = [{ provider: 'backup', model: 'b1' }, { provider: 'spare', model: 's1' }]
+for (const source of [DELEGATED, { kind: 'schedule' }, { kind: 'schedule', principal: { kind: 'cron-job' } }]) {
+  test(`${source.principal?.kind ?? source.kind} sessions keep failures and refusals even after a human reply`, async (t) => {
+    const { agent, adapter, sent, switched } = await host(t, { 'main/m1': ['QUOTA', REFUSAL] }, { chain: CHAIN, notify: NOTIFY })
+    await runTurn(agent, 'hi', source)
+    await runTurn(agent, 'again')
+    assert.deepEqual(adapter.calls, ['main/m1', 'main/m1'])
+    assert.deepEqual(turnEnds(agent).map(reason => reason.kind), ['error', 'completed'])
+    assert.deepEqual(answers(agent), [REFUSAL.slice('text:'.length)])
+    assert.equal(events(agent, 'model/selection').length, 0)
+    assert.equal(switched.length, 0)
+    assert.equal(sent.length, 0)
+  })
+}
+
+test('automation in a Web chat cannot switch models or disable later human turns', async (t) => {
+  const { agent, adapter } = await host(t, { 'main/m1': 'QUOTA' }, { chain: CHAIN })
+  await runTurn(agent, 'hi', { kind: 'user', rpcId: 'web' })
+  await runTurn(agent, 'scheduled', { kind: 'schedule' })
+  await runTurn(agent, 'delegated', DELEGATED)
+  await runTurn(agent, 'again', { kind: 'retry', rpcId: 'web-retry' })
+  assert.deepEqual(adapter.calls, ['main/m1', 'backup/b1', 'main/m1', 'main/m1', 'main/m1', 'backup/b1'])
+})
+
+test('a manual selection pins the chat even if the picker also saves it as the default', async (t) => {
+  const defaultModel = { provider: 'main', model: 'm1' }
+  const { agent, adapter } = await host(t, { 'backup/b1': 'QUOTA' }, { chain: CHAIN }, undefined, { defaultModel })
+  agent.model.select(CHAIN[0])
+  Object.assign(defaultModel, CHAIN[0])
+  await runTurn(agent, 'hi')
+  assert.deepEqual(adapter.calls, ['backup/b1'])
+  assert.equal(turnEnds(agent).at(-1).kind, 'error')
+})
+
+test('a model picked while the backup is being resolved keeps the original answer', async (t) => {
+  const { agent, adapter, ctx, switched } = await host(t, { 'main/m1': REFUSAL }, { chain: CHAIN })
+  const resolve = ctx.llm.resolveCallConfig.bind(ctx.llm)
+  t.mock.method(ctx.llm, 'resolveCallConfig', async (route, signal) => {
+    if (route.provider === 'backup') agent.model.select(CHAIN[1])
+    return resolve(route, signal)
+  })
+  await runTurn(agent, 'hi')
+  assert.deepEqual(agent.model.current(), CHAIN[1])
+  assert.deepEqual(adapter.calls, ['main/m1'])
+  assert.deepEqual(answers(agent), [REFUSAL.slice('text:'.length)])
+  assert.equal(switched.length, 0)
+})
+
+test('turn scope preserves a new selection on the same fallback route', async (t) => {
+  const { agent, adapter, ctx } = await host(t, { 'main/m1': 'QUOTA', 'backup/b1': 'QUOTA' }, { chain: CHAIN })
+  const picked = { ...CHAIN[0], reasoningEffort: 'high' }
+  adapter.resolveModel = async (provider, id) => ({
+    provider, id, name: id, reasoning: { efforts: [{ id: 'high', name: 'High' }] },
+  })
+  ctx.on(SWITCH_EVENT, () => agent.model.select(picked))
+  await runTurn(agent, 'hi')
+  assert.deepEqual(adapter.calls, ['main/m1', 'backup/b1'])
+  assert.deepEqual(agent.model.current(), picked)
+})
 
 test('a conversation on a model other than the host default never falls back', async (t) => {
   const { agent, adapter, switched } = await host(t, { 'spare/s1': 'QUOTA' }, { chain: CHAIN }, undefined, {

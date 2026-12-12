@@ -12,7 +12,7 @@ const Chain = z.array(Route)
 
 export const Config = z.object({
   chain: Chain.default([]).volatile()
-    .description('Fallback models, tried in order when a model request keeps failing. Empty turns the plugin off. Only conversations on the host\'s default model fall back; one on a model someone named never does.'),
+    .description('Models to try in order for chats on the default model. Leave empty to disable fallback. Tasks and chats with a chosen model never switch.'),
   presets: z.dict(Chain).default({}).volatile()
     .description('Per agent preset: a preset id mapped to its own fallback list, used instead of the global one. An empty list turns fallback off for that preset.'),
   codes: z.array(z.string()).default([...DEFAULT_CODES]).volatile()
@@ -25,7 +25,7 @@ export const Config = z.object({
     .description('Longest reply, in characters, that can count as a refusal.'),
   notify: z.object({
     via: z.string().description('Name of a running DSH service with a send({ to, chat, text, files, from }) method, such as a Telegram plugin\'s topic service. Empty: no message.'),
-    to: z.string().description('Empty (the default): send to the conversation the switch happened in, as the service\'s topics() list places it; a subagent\'s switch goes to its nearest parent conversation that has a place, and nothing is sent when none has. Set: send every message to this one address, such as a topic\'s thread id.'),
+    to: z.string().description('Leave empty to send each notice to the topic bound to the chat. Chats without a topic get no notice. Set an address to send all notices there.'),
   }).default({}).volatile()
     .description('Optional: also send one short message per switch through another plugin\'s service. Nothing is required; the switch is always shown in the conversation and emitted as the fallback-models/switch event.'),
 })

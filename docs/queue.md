@@ -2,6 +2,10 @@
 
 Known gaps and leftovers, newest first.
 
+## Which conversations fall back
+
+- A subagent that runs on a model its tool sets as the child default (a configured `agentOptions` route) differs from `agentDefaultModel`, so it counts as named and never falls back, though nobody picked it per call. DSH records no difference between that and a model named in the call; revisit when DSH marks a route's origin.
+
 ## Refusal detection
 
 - The open object of "help with" and "provide" also matches a flat statement of a limit that is the whole reply ("I can't provide real-time stock prices."). Another model usually says the same, so it only costs a retry.

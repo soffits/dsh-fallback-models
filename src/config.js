@@ -12,7 +12,7 @@ const Chain = z.array(Route)
 
 export const Config = z.object({
   chain: Chain.default([]).volatile()
-    .description('Fallback models, tried in order when a model request keeps failing. Empty turns the plugin off.'),
+    .description('Fallback models, tried in order when a model request keeps failing. Empty turns the plugin off. Only conversations on the host\'s default model fall back; one on a model someone named never does.'),
   presets: z.dict(Chain).default({}).volatile()
     .description('Per agent preset: a preset id mapped to its own fallback list, used instead of the global one. An empty list turns fallback off for that preset.'),
   codes: z.array(z.string()).default([...DEFAULT_CODES]).volatile()

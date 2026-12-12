@@ -9,7 +9,8 @@ A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) plug
 - By default, once the turn needing the fallback ends, the session goes back to the model it started with.
 - Every switch shows a banner in the conversation, such as **Model switched: deepseek/deepseek-chat failed**, and can also be sent to another plugin's message service (a Telegram topic, for example).
 - You can change it through model pickers from the plugin's settings page or in the profile configuration.
-- An empty list, the default, leaves behavior unchanged.
+- Opt-in: an empty list, the default, leaves behavior unchanged, and the plugin ships with no models in it.
+- Only for conversations on the host's default model. A conversation that runs on a model someone named for it (a session opened on a chosen model, a model picked in the composer or switched through a prompt, a subagent started on its own model) never falls back: its failure ends the turn with the original error, and a refusal stays the answer. See "Which conversations fall back".
 
 ## Installation
 
@@ -49,7 +50,7 @@ The settings page lists models from DSH's catalog (the same set the model picker
 
 | Field | Default | Meaning |
 |---|---|---|
-| `chain` | `[]` | Fallback models tried in order. An empty value disables the plugin. |
+| `chain` | `[]` | Fallback models tried in order. An empty value disables the plugin. Applies only to conversations on the host's default model. |
 | `presets` | `{}` | Maps a preset id to a separate list that overrides `chain` for agents in that preset. An empty list turns fallback off for it. |
 | `scope` | `turn` | `turn`: switch back to the model the session started with when the fallback-using turn ends. `session`: keep the fallback until the session ends. |
 | `codes` | see below | Failure codes that cause a switch to another model. |
@@ -58,6 +59,14 @@ The settings page lists models from DSH's catalog (the same set the model picker
 | `notify` | none | `{ via, to }`: a DSH service with a `send({ to, chat, text, files, from })` method. Without `to`, each message goes to the conversation the switch happened in; with `to`, always to that address. See "Notifications". |
 
 All fields apply at the next failure; DSH does not need a restart.
+
+### Which conversations fall back
+
+DSH does not mark a model as chosen on purpose, so the plugin compares routes: a conversation falls back only when the model it was running at the start of the failing turn is the host's default model for new conversations (`agentDefaultModel`, the one the settings page and the model picker's default set). Anything else counts as named by whoever started or steered the work, and the plugin acts as if it were not installed: a failure ends the turn with its own error, and a refusal is kept as the answer. That covers sessions opened on a model, models picked in the composer, a model switch through a prompt, and subagents on a model other than the default. A conversation that fell back in `session` scope keeps its standing as long as it stays on the model the plugin moved it to.
+
+Two limits come from what DSH records. A model named on purpose that happens to be the default one cannot be told apart from the default, so it falls back. Without the `agentDefaultModel` service (a host that does not provide it) there is nothing to compare with, so nothing falls back.
+
+There is no setting to turn this off.
 
 ### Failures that cause a switch
 
@@ -138,7 +147,7 @@ DSH starts a turn only when input arrives, so this message starts the continuati
 - **Each switch uses up a turn boundary.** The failed turn looks stopped and a fresh turn begins. DSH offers no public way to swap models inside an active step, so this is the closest available method.
 - **Goals stop.** If a failure happens during a goal's automatic round, DSH's goal driver notices the stopped turn and turns the goal off; work continues, and you can restart the goal later.
 - **Always-mode retries.** With a provider `retryPolicy` of `mode: always`, DSH asks downstream recovery first, so the switch happens on the first failure without retrying the same model. When the chain is exhausted, always mode will keep retrying that last model forever, per configuration.
-- **Restarts.** Chain state (which models were tried and which model to return to) lives in memory. If DSH restarts with a fallback active, the session keeps using that fallback model unless you change it.
+- **Restarts.** Chain state (which models were tried and which model to return to) lives in memory. If DSH restarts with a fallback active, the session keeps using that fallback model unless you change it, and since it no longer runs the default model it does not fall back again.
 - **Code that waits for "the turn" a prompt starts.** Such code first runs into the stopped turn. To get the final answer, keep reading past a `turn/end` whose reason is `{ kind: 'aborted', reason: { kind: 'hook', reason: 'dsh-fallback-models: ...' } }`; the continuation arrives in the following turn.
 - **Billing.** Each fallback request is billed separately by its provider, and the continuation sends the conversation again.
 

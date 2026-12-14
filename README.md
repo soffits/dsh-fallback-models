@@ -20,7 +20,7 @@ Install it from npm, adding it to a profile (`web` here):
 dsh plugin --profile web add @soffits/dsh-fallback-models
 ```
 
-You can also use the Plugins page, or the plugin manager (`install_bundle` with `@soffits/dsh-fallback-models` or a local clone's path). Then open **Plugins > @soffits/dsh-fallback-models** and press **Configure** on the `fallback-models` row. Requirements are DSH 0.2.2-rc.1 or later in the 0.2.x series and Node.js 22 or later.
+You can also use the Plugins page, or the plugin manager (`install_bundle` with `@soffits/dsh-fallback-models` or a local clone's path). Then open **Plugins > @soffits/dsh-fallback-models** and press **Configure** on the `fallback-models` row. Requirements are DSH 0.2.2-rc.1 or later, up to the 0.3.x series, and Node.js 22 or later.
 
 ## Configuration
 

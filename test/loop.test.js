@@ -6,7 +6,7 @@ import * as LlmRetry from '@deepseek-ai/dsh-llm-retry'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as plugin from '../index.js'
-import { NOTICE_KIND, REASON_PREFIX, SWITCH_EVENT } from '../src/fallback.js'
+import { DEFAULT_MODEL_EVENT, NOTICE_KIND, REASON_PREFIX, SWITCH_EVENT } from '../src/fallback.js'
 
 const FAST_RETRY = {
   mode: 'normal',
@@ -485,4 +485,25 @@ test('a model chosen after a session-scope switch is not treated as the default'
   await runTurn(agent, 'again')
   assert.deepEqual(adapter.calls.slice(-1), ['spare/s1'])
   assert.equal(switched.length, 1)
+})
+
+test('a chat started on a default another plugin declares falls back like one on the host default', async (t) => {
+  const own = { provider: 'spare', model: 'own' }
+  const { ctx, agent, adapter } = await host(t, { 'spare/own': 'SERVER', 'spare/s1': 'SERVER' }, {
+    chain: [{ provider: 'backup', model: 'b1' }],
+  })
+  ctx.on(DEFAULT_MODEL_EVENT, session => (session === agent.session ? own : undefined))
+  agent.model.select(own)
+  await runTurn(agent, 'hi')
+  assert.deepEqual(adapter.calls, ['spare/own', 'spare/own', 'spare/own', 'backup/b1'])
+  assert.deepEqual(agent.model.current(), own)
+
+  adapter.calls.length = 0
+  await runTurn(agent, 'again')
+  assert.equal(adapter.calls.at(-1), 'backup/b1', 'the restore leaves the chat on its default')
+
+  agent.model.select({ provider: 'spare', model: 's1' })
+  adapter.calls.length = 0
+  await runTurn(agent, 'picked')
+  assert.deepEqual([...new Set(adapter.calls)], ['spare/s1'], 'a different model is a pick')
 })

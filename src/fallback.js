@@ -15,6 +15,7 @@ export { NOTICE_KIND }
 export const REASON_PREFIX = 'dsh-fallback-models'
 
 export const SWITCH_EVENT = 'fallback-models/switch'
+export const DEFAULT_MODEL_EVENT = 'fallback-models/default-model'
 
 export function switchReason(from, to, failure) {
   const what = isRefusal(failure) ? 'refused to answer' : 'failed'
@@ -105,13 +106,22 @@ export async function installFallback(ctx, config) {
     }
   }
 
+  function declaredDefault(session) {
+    try {
+      return ctx.bail(DEFAULT_MODEL_EVENT, session) ?? undefined
+    } catch (error) {
+      logger.warn('a %s listener failed: %s', DEFAULT_MODEL_EVENT, error instanceof Error ? error.message : String(error))
+      return undefined
+    }
+  }
+
   function mayFallBack(session, failed) {
     const { chat, turn, selection } = chats.stateOf(session)
     if (!chat || !turn) return false
     const previous = moved.get(session)
-    if (selection !== null && selection !== previous?.selection) return false
-    const start = previous && sameRoute(previous.target, failed) ? previous.original : failed
-    return sameRoute(hostDefault(), start)
+    const picked = selection !== null && selection !== previous?.selection
+    const start = !picked && previous && sameRoute(previous.target, failed) ? previous.original : failed
+    return sameRoute(declaredDefault(session), start) || (!picked && sameRoute(hostDefault(), start))
   }
 
   async function pick(list, tried, signal) {

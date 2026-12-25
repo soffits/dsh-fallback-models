@@ -1,6 +1,6 @@
 {
   "name": "@soffits/dsh-fallback-models",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Try backup models in DeepSeek Harness chats when the default model fails or refuses to answer.",
   "type": "module",
   "main": "./index.js",

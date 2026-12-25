@@ -10,7 +10,7 @@ A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) plug
 - Every switch shows a banner in the conversation, such as **Model switched: deepseek/deepseek-chat failed**, and can also be sent to another plugin's message service (a Telegram topic, for example).
 - You can change it through model pickers from the plugin's settings page or in the profile configuration.
 - Fallback is off until you configure a list.
-- Only chats you start on the default model can switch. Tasks and chats with a model you picked keep the original error or reply. See [Which conversations fall back](#which-conversations-fall-back).
+- Only chats you start on a default model can switch. Tasks and chats with a model you picked keep the original error or reply. See [Which conversations fall back](#which-conversations-fall-back).
 
 ## Installation
 
@@ -65,6 +65,8 @@ All fields apply at the next failure; DSH does not need a restart.
 You can use a fallback list in a Web chat or a channel such as a Telegram topic. The chat must start with a message from a person. A scheduled job or an agent sending a prompt into that chat cannot trigger a switch. When you send your next message, the list applies again.
 
 Subagents, workflow children, scheduled sessions and sessions an agent opens with `open_session` keep their own model, even when they use the default. This also applies if you write to one of those sessions later. There is no per-task override.
+
+A plugin that starts some chats on a default of their own can say so, and those chats fall back like chats on the host default. It listens to the `fallback-models/default-model` event, which passes the session, and returns `{ provider, model }` for a session whose model nobody picked, else nothing. [dsh-telegram-bot](https://github.com/soffits/dsh-telegram-bot) 0.25.3 or later does this for its per-chat default models.
 
 Picking a model pins the chat, even if the picker also saves it as the new default. The plugin checks both the selection events DSH records and the provider and model of the host default (`agentDefaultModel`). Without that service it leaves the chat alone. With `scope: session`, the plugin remembers the starting model while the chat stays on the fallback it selected.
 

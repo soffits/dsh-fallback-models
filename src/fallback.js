@@ -256,6 +256,12 @@ export async function installFallback(ctx, config) {
 
   ctx.on('agent/request-error', recover)
 
+  ctx.on('agent/request-finish', (payload, next) => {
+    const { reason, config } = payload
+    if (reason.kind !== 'error') return next()
+    return recover({ ...payload, failure: reason.failure, provider: config.provider }, next)
+  })
+
   ctx.on('agent/disposed', ({ agent }) => {
     if (chains.get(agent.session)?.agent === agent) chains.delete(agent.session)
   })

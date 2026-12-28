@@ -254,8 +254,6 @@ export async function installFallback(ctx, config) {
     })
   })
 
-  ctx.on('agent/request-error', recover)
-
   ctx.on('agent/request-finish', (payload, next) => {
     const { reason, config } = payload
     if (reason.kind !== 'error') return next()

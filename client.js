@@ -189,12 +189,12 @@ window.__ModuleLoader__.load({
       return { incomplete, badPreset }
     }
 
-    function useCatalog(session) {
+    function useCatalog(models) {
       const [state, setState] = useState({ status: 'loading', groups: [], partial: false, error: null })
       useEffect(() => {
         let live = true
         Promise.resolve()
-          .then(() => session.modelCatalog())
+          .then(() => models.catalog())
           .then((response) => {
             if (!live) return
             if (!response.ok) throw new Error(response.error?.message ?? 'error')
@@ -204,7 +204,7 @@ window.__ModuleLoader__.load({
             if (live) setState({ status: 'error', groups: [], partial: false, error: error instanceof Error ? error.message : String(error) })
           })
         return () => { live = false }
-      }, [session])
+      }, [models])
       return state
     }
 
@@ -269,7 +269,7 @@ window.__ModuleLoader__.load({
         }, t('chain.add'))))
     }
 
-    function SettingsPage({ form, session, t }) {
+    function SettingsPage({ form, models, t }) {
       const state = form.state
       const accepted = useMemo(() => toDraft(state.value), [state.value])
       const [draft, setDraft] = useState(accepted)
@@ -279,7 +279,7 @@ window.__ModuleLoader__.load({
         if (same(draft, base)) setDraft(accepted)
         setBase(accepted)
       }, [accepted])
-      const catalog = useCatalog(session)
+      const catalog = useCatalog(models)
 
       const disabled = !state.writable || status === 'saving'
       const dirty = !same(fromDraft(draft), fromDraft(accepted))
@@ -370,14 +370,14 @@ window.__ModuleLoader__.load({
           status === 'failed' && h('span', { className: 'dfm-error', role: 'alert' }, t('saveFailed'))))
     }
 
-    function FallbackConfig({ view, form, session, translate: t }) {
+    function FallbackConfig({ view, form, models, translate: t }) {
       const value = form?.state?.value
       if (view === 'summary') {
         const count = Array.isArray(value?.chain) ? value.chain.length : 0
         return count === 0 ? t('summary.off') : t('summary.on', { count })
       }
       if (!form || form.state.status !== 'ready') return h('div', { className: 'dfm-note' }, t('unavailable'))
-      return h(SettingsPage, { form, session, t })
+      return h(SettingsPage, { form, models, t })
     }
 
     function parseReason(text) {
@@ -437,7 +437,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale', 'remote', 'remote.session', 'uiConversation'],
+      inject: ['slots', 'locale', 'remote', 'remote:models', 'uiConversation'],
       apply(ctx) {
         ctx.effect(() => {
           const disposers = [ctx.locale.register(NS, 'en', en), ctx.locale.register(NS, 'zh', zh)]
@@ -462,12 +462,12 @@ window.__ModuleLoader__.load({
           locale: NS,
         }, SwitchBanner))
 
-        const session = ctx.remote.session
+        const models = ctx.remote.models
         ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
           name: 'plugins.row.config',
           key: KEY,
           locale: NS,
-          inject: () => ({ session, translate: t }),
+          inject: () => ({ models, translate: t }),
         }, FallbackConfig))
       },
     }

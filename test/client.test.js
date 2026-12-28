@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { ModelController } from '@deepseek-ai/dsh-api-settings-controller'
 
 async function loadClient() {
   let entry
@@ -15,6 +16,14 @@ async function loadClient() {
     if (name === 'react') return React
     throw new Error(`unexpected module ${name}`)
   })
+}
+
+const emptyCatalog = async () => ({ ok: true, value: { groups: [], failures: [] } })
+
+function remoteModels() {
+  return Object.fromEntries(Object.getOwnPropertyNames(ModelController.prototype)
+    .filter(name => name !== 'constructor')
+    .map(name => [name, emptyCatalog]))
 }
 
 function fakeContext() {
@@ -32,7 +41,7 @@ function fakeContext() {
         return (key, params = {}) => (dictionaries.en[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(params[name]))
       },
     },
-    remote: { session: { modelCatalog: async () => ({ ok: true, value: { groups: [], failures: [] } }) } },
+    remote: { models: remoteModels() },
     slots: {
       inject(name, fn) { fn() },
       register(options, component) { registrations.push({ options, component }) },
@@ -47,7 +56,7 @@ const form = (value, extra = {}) => ({
 
 test('registers a Configure page for its own row and renders summary and page', async () => {
   const plugin = await loadClient()
-  assert.deepEqual(plugin.inject, ['slots', 'locale', 'remote', 'remote.session', 'uiConversation'])
+  assert.deepEqual(plugin.inject, ['slots', 'locale', 'remote', 'remote:models', 'uiConversation'])
   const ctx = fakeContext()
   plugin.apply(ctx)
   const { options, component } = ctx.registrations.find(entry => entry.options.name === 'plugins.row.config')
@@ -75,6 +84,17 @@ test('registers a Configure page for its own row and renders summary and page', 
   assert.match(missing, /not running/)
   const readOnly = renderToStaticMarkup(React.createElement(component, { ...props, view: 'page', form: form(value, { writable: false }) }))
   assert.match(readOnly, /read-only/)
+})
+
+test('the settings page reads the model list through a method DSH has', async () => {
+  const plugin = await loadClient()
+  const ctx = fakeContext()
+  plugin.apply(ctx)
+  const { options } = ctx.registrations.find(entry => entry.options.name === 'plugins.row.config')
+  const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+  const called = [...source.matchAll(/\bmodels\.(\w+)\(\)/g)].map(match => match[1])
+  assert.deepEqual(called, ['catalog'])
+  assert.deepEqual(await options.inject().models.catalog(), { ok: true, value: { groups: [], failures: [] } })
 })
 
 test('the settings page offers the same default codes as the host', async () => {
